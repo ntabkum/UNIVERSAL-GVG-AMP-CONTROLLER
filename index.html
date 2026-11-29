@@ -40,6 +40,7 @@
     .formrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px;background:#1c1c1c;margin-top:10px;border-radius:8px}
     .formrow input,.formrow select,.settings input,.settings select{background:#1c1c1c;border:1px solid #5b5b5b;border-radius:8px;color:#ccc;padding:8px}
     .btn{border:0;border-radius:9px;background:#3d3d3d;color:#ccc;padding:10px 18px;cursor:pointer;font-weight:bold}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
     .btn.red{background:#a60000;color:white}.btn.gold{background:#7e795d;color:white}.btn.blue{background:#4d5965;color:white}
     .bottom-controls{margin:10px;background:#1f1f1f;padding:12px;border-radius:10px;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
     .bottom-controls button{min-width:140px}.bottom-controls .spacer{flex:1}
@@ -156,7 +157,7 @@
   </style>
 </head>
 <body data-theme="yellowgreen">
-  <header>▼　UNIVERSAL GVG AMP CONTROLLER by นวปฎล ทับคำ  ▼</header>
+  <header>▼　UNIVERSAL GVG AMP CONTROLLER by นวปฎล ทับคำ ▼</header>
   <nav>
     <button onclick="tab('control')">CONTROL</button>
     <button onclick="tab('settings')">SETTINGS</button>
@@ -225,18 +226,20 @@
         <tbody id="settingsRows"></tbody>
       </table>
       <div class="settings-actions">
-        <button class="btn" onclick="saveAllSettings()">SAVE CONFIGURATION</button>
+        <button class="btn" id="saveConfigBtn" onclick="saveAllSettings()">SAVE CONFIGURATION</button>
       </div>
     </div>
   </div>
   <script>
-    let cfg={devices:[],live_mode:false,use_amp_framing:true,poll_enabled:true,poll_interval_ms:1000},states={},renderedStructureKey='',pollTimer=null;
+    let cfg={devices:[],live_mode:false,use_amp_framing:true,poll_enabled:true,poll_interval_ms:1000},states={},renderedStructureKey='',pollTimer=null,savingConfig=false;
+    const cardRefs=new Map();
 
     async function api(url,body){
       let r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
       return r.json();
     }
     function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+    function clampPort(v){let n=parseInt(v,10);return Number.isFinite(n)?Math.max(1,Math.min(65535,n)):3811;}
     const THEME_KEY='universal_gvg_amp_theme';
     function setTheme(value){
       let allowed=['yellowgreen','broadcast','blue','tally','mcr','light'];
@@ -258,16 +261,30 @@
     }
 
     function structureSignature(devices){
-      return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.host}|${d.port}|${d.timecode?1:0}|${d.gang?1:0}|${d.enabled!==false?1:0}`).join(';;');
+      return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.amp_channel}|${d.host}|${d.port}|${d.timecode?1:0}|${d.gang?1:0}|${d.enabled!==false?1:0}`).join(';;');
     }
 
     function buildChannelCards(){
       let list=cfg.devices;
-      document.getElementById('channels').innerHTML=list.map((d,i)=>{
+      let grid=document.getElementById('channels');
+      grid.innerHTML=list.map((d,i)=>{
         let enabled=d.enabled!==false;
         let gangBadge=d.gang?'<span class="gang-pill">GANG</span>':'';
         return `<div class="channel ${enabled?'':'disabled-ch'}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small>${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display">${esc(d.host||'IP not configured')}:${esc(d.port||3811)}</span><span data-role="rec-badge"></span>${gangBadge}</div></div><button class="recbtn" title="Record (AMP 2002)" onclick="action('${d.id}','record')">●</button><button class="playbtn" title="Play (AMP 2001)" onclick="action('${d.id}','play')">▶</button><button class="stopbtn" title="Stop (AMP 2000)" onclick="action('${d.id}','stop')">■</button></div>`;
       }).join('');
+
+      cardRefs.clear();
+      grid.querySelectorAll('.channel[data-card-id]').forEach(card=>{
+        cardRefs.set(card.dataset.cardId,{
+          card,
+          tc:card.querySelector('[data-role="tc"]'),
+          state:card.querySelector('[data-role="state"]'),
+          badge:card.querySelector('[data-role="rec-badge"]'),
+          lastTc:'',
+          lastState:'',
+          lastRec:false
+        });
+      });
       renderedStructureKey=structureSignature(list);
     }
 
@@ -277,26 +294,26 @@
         buildChannelCards();
       }
       for(let d of cfg.devices){
-        let card=document.querySelector(`.channel[data-card-id="${CSS.escape(d.id)}"]`);
-        if(!card)continue;
+        let ref=cardRefs.get(d.id);
+        if(!ref)continue;
         let s=states[d.id]||{};
         let enabled=d.enabled!==false;
         let stateText=s.state||(enabled?'Ready':'Disabled');
         let recording=isConfirmedRecording(stateText);
         let tcText=d.timecode?(s.tc||'--:--:--:--'):'--:--:--:--';
 
-        card.classList.toggle('recording',recording);
-
-        let tcEl=card.querySelector('[data-role="tc"]');
-        if(tcEl&&tcEl.textContent!==tcText)tcEl.textContent=tcText;
-
-        let stEl=card.querySelector('[data-role="state"]');
-        if(stEl&&stEl.textContent!==stateText)stEl.textContent=stateText;
-
-        let badgeEl=card.querySelector('[data-role="rec-badge"]');
-        if(badgeEl){
-          let wantHtml=recording?'<span class="rec-pill">● REC</span>':'';
-          if(badgeEl.innerHTML!==wantHtml)badgeEl.innerHTML=wantHtml;
+        if(ref.lastRec!==recording){
+          ref.card.classList.toggle('recording',recording);
+          if(ref.badge)ref.badge.innerHTML=recording?'<span class="rec-pill">● REC</span>':'';
+          ref.lastRec=recording;
+        }
+        if(ref.lastTc!==tcText&&ref.tc){
+          ref.tc.textContent=tcText;
+          ref.lastTc=tcText;
+        }
+        if(ref.lastState!==stateText&&ref.state){
+          ref.state.textContent=stateText;
+          ref.lastState=stateText;
         }
       }
     }
@@ -340,9 +357,9 @@
       for(let m=1;m<=count;m++){
         let first=cfg.devices.find(x=>Number(x.machine_number||1)===m&&x.channel==='CH1')||{};
         for(let c=1;c<=4;c++){
-          let ch='CH'+c,d=cfg.devices.find(x=>Number(x.machine_number||1)===m&&x.channel===ch)||{id:'',machine_number:m,name:`AMP Machine ${m} - ${ch}`,deck_name:String(m),host:first.host||'',channel:ch,amp_channel:`Vtr${(m-1)*4+c}`,port:first.port||3811,timecode:false,gang:false,enabled:true};
+          let ch='CH'+c,d=cfg.devices.find(x=>Number(x.machine_number||1)===m&&x.channel===ch)||{id:'',machine_number:m,name:`AMP Machine ${m} - ${ch}`,deck_name:String(m),host:first.host||'',channel:ch,amp_channel:`Vtr${c}`,port:first.port||3811,timecode:false,gang:false,enabled:true};
           let host=c===1?(d.host||first.host||''):(first.host||d.host||'');
-          let port=c===1?(d.port||first.port||3811):(first.port||d.port||3811);
+          let port=clampPort(c===1?(d.port||first.port||3811):(first.port||d.port||3811));
           let disabled=c!==1?'disabled class="shared-network"':'';
           rows.push(`<tr data-id="${esc(d.id)}" data-machine="${m}" data-channel="${ch}"><td><strong>MACHINE ${m} / ${ch}</strong></td><td><input type="text" data-k="name" value="${esc(d.name)}" placeholder="Channel name"></td><td><input type="text" data-k="deck_name" value="${esc(d.deck_name||m)}"></td><td><input type="text" data-k="host" value="${esc(host)}" placeholder="IP set on CH1" ${disabled}></td><td><input type="number" data-k="port" value="${esc(port)}" min="1" max="65535" style="width:90px" ${disabled}></td><td><input type="text" data-k="amp_channel" value="${esc(d.amp_channel||('Vtr'+c))}" placeholder="e.g. Deck2-CH${c}" style="width:125px"></td><td><select data-k="channel">${['CH1','CH2','CH3','CH4'].map(x=>`<option ${ch===x?'selected':''}>${x}</option>`).join('')}</select></td><td class="checkbox"><input type="checkbox" data-k="timecode" ${d.timecode?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="gang" ${d.gang?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="enabled" ${d.enabled!==false?'checked':''}></td></tr>`);
         }
@@ -413,10 +430,11 @@
     }
 
     async function gang(a){
-      let ids=cfg.devices.filter(d=>d.enabled&&d.gang).map(d=>d.id);
-      if(!ids.length){showMsg('No enabled channels are selected for gang control.');return;}
-      let r=await api('/api/action',{ids,action:a});
-      showMsg('Gang '+a.toUpperCase()+': '+(r.results||[]).map(x=>x.id+' '+x.message).join(' · '));
+      let r=await api('/api/gang',{action:a});
+      if(r.error){showMsg(r.error);return;}
+      let list=r.results||[];
+      if(!list.length){showMsg('No enabled channels are selected for gang control.');return;}
+      showMsg('Gang '+a.toUpperCase()+': '+list.map(x=>x.id+' '+x.message).join(' · '));
       await pollStatesOnly();
     }
 
@@ -428,29 +446,40 @@
     }
 
     async function saveAllSettings(){
-      let trs=[...document.querySelectorAll('#settingsRows tr')];
-      for(let tr of trs){
-        let id=tr.dataset.id,machine=parseInt(tr.dataset.machine,10),channel=tr.dataset.channel,values={};
-        tr.querySelectorAll('[data-k]').forEach(el=>{
-          if(el.disabled&&(el.dataset.k==='host'||el.dataset.k==='port'))return;
-          values[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;
-        });
-        let networkFields=channel==='CH1'?{host:values.host,port:parseInt(values.port||3811,10)}:{};
-        if(!id){
-          await api('/api/devices',{
-            operation:'add',machine_number:machine,
-            name:values.name||`AMP Machine ${machine} - ${channel}`,
-            ...networkFields,deck_name:values.deck_name||String(machine),
-            amp_channel:values.amp_channel||`Vtr${parseInt(channel.replace('CH',''),10)}`,
-            channel,timecode:values.timecode,gang:values.gang,enabled:values.enabled
+      if(savingConfig)return;
+      savingConfig=true;
+      let btn=document.getElementById('saveConfigBtn');
+      if(btn)btn.disabled=true;
+      try{
+        let trs=[...document.querySelectorAll('#settingsRows tr')];
+        let tasks=trs.map(tr=>{
+          let id=tr.dataset.id,machine=parseInt(tr.dataset.machine,10),channel=tr.dataset.channel,values={};
+          tr.querySelectorAll('[data-k]').forEach(el=>{
+            if(el.disabled&&(el.dataset.k==='host'||el.dataset.k==='port'))return;
+            values[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;
           });
-        }else{
-          await api('/api/devices',{operation:'update',id,machine_number:machine,...values,...networkFields,channel});
-        }
+          if('port' in values)values.port=clampPort(values.port);
+          if('host' in values)values.host=String(values.host||'').trim();
+          let networkFields=channel==='CH1'?{host:values.host,port:clampPort(values.port)}: {};
+          if(!id){
+            return api('/api/devices',{
+              operation:'add',machine_number:machine,
+              name:values.name||`AMP Machine ${machine} - ${channel}`,
+              ...networkFields,deck_name:values.deck_name||String(machine),
+              amp_channel:values.amp_channel||`Vtr${parseInt(channel.replace('CH',''),10)}`,
+              channel,timecode:values.timecode,gang:values.gang,enabled:values.enabled
+            });
+          }
+          return api('/api/devices',{operation:'update',id,machine_number:machine,...values,...networkFields,channel});
+        });
+        await Promise.all(tasks);
+        showMsg('Configuration saved.');
+        await refresh();
+        tab('control');
+      }finally{
+        savingConfig=false;
+        if(btn)btn.disabled=false;
       }
-      showMsg('Configuration saved.');
-      await refresh();
-      tab('control');
     }
 
     function showMsg(m){document.getElementById('message').textContent=m}

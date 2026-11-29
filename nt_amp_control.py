@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """NT GVG AMP multi-recorder web controller (Cinedeck / AMP compatible).
-
+by นวปฎล ทับคำ
 Implements GVG AMP transport commands (Record=2002, Play=2001, Stop=2000,
-Status=612002, Timecode=610C) with CRAT/CMDS session framing over TCP
-(default port 3811), e.g.:
-  CRAT0007204Vtr1 (or Vtr2/Vtr3/Vtr4) -> ACK 1001
-  CMDS00042002 (Record)               -> ACK 1001
-  CMDS00042000 (Stop)                 -> ACK 1001
-
-Includes background concurrent status/timecode polling and per-device locking.
+Status=612002, Timecode=610C) with locked persistent CRAT/CMDS TCP sessions
+(default port 3811), concurrent background status/timecode polling,
+concurrent gang dispatch, and auto-launch in the default browser.
 Default mode is DRY RUN until live_mode is enabled.
 
 Install:  python -m pip install flask
@@ -17,7 +13,7 @@ Open:     http://127.0.0.1:5555
 """
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
-import json, logging, socket, threading, time, uuid, webbrowser
+import json, logging, os, socket, threading, time, uuid, webbrowser
 from pathlib import Path
 from flask import Flask, jsonify, request, render_template
 
@@ -25,7 +21,11 @@ APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "amp_config.json"
 app = Flask(__name__, template_folder=str(APP_DIR))
 CONFIG_LOCK = threading.RLock()
+SESSION_LOCK = threading.Lock()
 DEVICE_LOCKS: dict[str, threading.RLock] = {}
+SESSION_CACHE: dict[tuple[str, int, str, bool], socket.socket] = {}
+ACTION_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="amp-cmd")
+_BROWSER_OPENED = False
 
 AMP_COMMANDS = {
     "stop": "2000",
@@ -73,7 +73,7 @@ def resolve_backend_amp_channel(device: dict) -> str:
     raw_ch = str(device.get("amp_channel") or "").strip()
     if raw_ch.lower().startswith("vtr") and raw_ch[3:].isdigit():
         idx = ((int(raw_ch[3:]) - 1) % 4) + 1
-        return f"Vtr{clamped}"
+        return f"Vtr{idx}"
     m_no = int(device.get("machine_number") or 1)
     return f"Vtr{((m_no - 1) % 4) + 1}"
 
@@ -176,17 +176,42 @@ def resolve_amp_opcode(device: dict, action: str) -> str:
     return AMP_COMMANDS.get(action, "")
 
 
-def build_amp_frames(device: dict, opcode: str, term: str) -> list[bytes]:
-    """Build AMP session CRAT + CMDS frames (e.g. CRAT0007204Vtr1 + CMDS00042002)."""
-    clean_op = opcode.strip()
-    if not CONFIG.get("use_amp_framing", True):
-        return [(clean_op + term).encode("utf-8")]
+def _close_sock_quietly(sock: socket.socket | None):
+    if sock is not None:
+        try:
+            sock.close()
+        except OSError:
+            pass
 
-    amp_ch = resolve_backend_amp_channel(device)
-    crat_payload = f"2{len(amp_ch):02d}{amp_ch}"
-    crat_frame = f"CRAT{len(crat_payload):04d}{crat_payload}{term}".encode("utf-8")
-    cmds_frame = f"CMDS{len(clean_op):04d}{clean_op}{term}".encode("utf-8")
-    return [crat_frame, cmds_frame]
+
+def _close_cached_session(key: tuple[str, int, str, bool]):
+    with SESSION_LOCK:
+        sock = SESSION_CACHE.pop(key, None)
+    _close_sock_quietly(sock)
+
+
+def _close_all_sessions():
+    with SESSION_LOCK:
+        socks = list(SESSION_CACHE.values())
+        SESSION_CACHE.clear()
+    for sock in socks:
+        _close_sock_quietly(sock)
+
+
+def _recv_available(sock: socket.socket, read_timeout: float) -> bytes:
+    sock.settimeout(read_timeout)
+    chunks = []
+    try:
+        while True:
+            part = sock.recv(2048)
+            if not part:
+                raise ConnectionResetError("Remote peer closed TCP session")
+            chunks.append(part)
+            if len(part) < 2048:
+                break
+    except socket.timeout:
+        pass
+    return b"".join(chunks)
 
 
 def _bcd_byte(hex_pair: str) -> int:
@@ -195,58 +220,65 @@ def _bcd_byte(hex_pair: str) -> int:
 
 
 def parse_amp_reply(raw: bytes) -> tuple[bool, str, str | None, str | None]:
-    """Parse AMP/Cinedeck ASCII-hex responses (1001 ACK, 1111/1212 NAK, 7220 status, 7404/740C TC)."""
+    """Parse AMP/Cinedeck ASCII-hex responses line-by-line (1001 ACK, 1111/1212 NAK, 7220 status, 7404/740C TC)."""
     if not raw:
         return True, "Command sent (no reply received)", None, None
 
-    text = " ".join(line.strip() for line in raw.decode("utf-8", errors="replace").splitlines() if line.strip())
-    hex_part = "".join(ch for ch in text if ch in "0123456789abcdefABCDEF")
-
-    if "1111" in text or "1212" in hex_part.lower():
-        return False, f"AMP NAK ({text})", "Error", None
+    lines = [ln.strip() for ln in raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+    text = " ".join(lines) if lines else raw.decode("utf-8", errors="replace").strip()
 
     parsed_state = None
     parsed_tc = None
+    ack_count = 0
 
-    idx_7220 = hex_part.lower().find("7220")
-    if idx_7220 != -1 and len(hex_part) >= idx_7220 + 8:
-        try:
-            status_byte = int(hex_part[idx_7220 + 6:idx_7220 + 8], 16)
-            if status_byte & (1 << 1):
-                parsed_state = "Recording"
-            elif status_byte & (1 << 0):
-                parsed_state = "Playing"
-            elif status_byte & (1 << 2):
-                parsed_state = "FF"
-            elif status_byte & (1 << 3):
-                parsed_state = "RW"
-            else:
-                parsed_state = "Stopped"
-        except ValueError:
-            pass
+    for ln in lines or [text]:
+        hex_part = "".join(ch for ch in ln if ch in "0123456789abcdefABCDEF")
+        low_hex = hex_part.lower()
 
-    for tc_hdr in ("7404", "740c"):
-        idx_tc = hex_part.lower().find(tc_hdr)
-        if idx_tc != -1 and len(hex_part) >= idx_tc + 12:
+        if "1111" in ln or "1212" in low_hex:
+            return False, f"AMP NAK ({text})", "Error", None
+
+        idx_7220 = low_hex.find("7220")
+        if idx_7220 != -1 and len(hex_part) >= idx_7220 + 8:
             try:
-                ff_raw = int(hex_part[idx_tc + 4:idx_tc + 6], 16)
-                df_flag = bool(ff_raw & 0x40)
-                ff = (((ff_raw & 0x30) >> 4) * 10) + (ff_raw & 0x0F)
-                ss = _bcd_byte(hex_part[idx_tc + 6:idx_tc + 8]) & 0x7F
-                mm = _bcd_byte(hex_part[idx_tc + 8:idx_tc + 10]) & 0x7F
-                hh = _bcd_byte(hex_part[idx_tc + 10:idx_tc + 12]) & 0x3F
-                sep = ";" if df_flag else ":"
-                parsed_tc = f"{hh:02d}:{mm:02d}:{ss:02d}{sep}{ff:02d}"
-                break
+                status_byte = int(hex_part[idx_7220 + 6:idx_7220 + 8], 16)
+                if status_byte & (1 << 1):
+                    parsed_state = "Recording"
+                elif status_byte & (1 << 0):
+                    parsed_state = "Playing"
+                elif status_byte & (1 << 2):
+                    parsed_state = "FF"
+                elif status_byte & (1 << 3):
+                    parsed_state = "RW"
+                else:
+                    parsed_state = "Stopped"
             except ValueError:
                 pass
+
+        for tc_hdr in ("7404", "740c"):
+            idx_tc = low_hex.find(tc_hdr)
+            if idx_tc != -1 and len(hex_part) >= idx_tc + 12:
+                try:
+                    ff_raw = int(hex_part[idx_tc + 4:idx_tc + 6], 16)
+                    df_flag = bool(ff_raw & 0x40)
+                    ff = (((ff_raw & 0x30) >> 4) * 10) + (ff_raw & 0x0F)
+                    ss = _bcd_byte(hex_part[idx_tc + 6:idx_tc + 8]) & 0x7F
+                    mm = _bcd_byte(hex_part[idx_tc + 8:idx_tc + 10]) & 0x7F
+                    hh = _bcd_byte(hex_part[idx_tc + 10:idx_tc + 12]) & 0x3F
+                    sep = ";" if df_flag else ":"
+                    parsed_tc = f"{hh:02d}:{mm:02d}:{ss:02d}{sep}{ff:02d}"
+                    break
+                except ValueError:
+                    pass
+
+        if "1001" in ln or "1001" in hex_part:
+            ack_count += max(1, hex_part.count("1001")) if "1001" in hex_part else 1
 
     if parsed_state or parsed_tc:
         detail = ", ".join(x for x in (parsed_state, parsed_tc) if x)
         return True, f"AMP Reply ({detail})", parsed_state, parsed_tc
 
-    if "1001" in text or "1001" in hex_part:
-        ack_count = hex_part.count("1001")
+    if ack_count > 0:
         label = f"AMP ACK 1001 x{ack_count}" if ack_count > 1 else "AMP ACK 1001"
         return True, f"{label} ({text})", None, None
 
@@ -254,36 +286,61 @@ def parse_amp_reply(raw: bytes) -> tuple[bool, str, str | None, str | None]:
 
 
 def tcp_send_amp(device: dict, opcode: str, read_timeout: float = 0.25):
-    """Send AMP/Cinedeck frames over TCP and read ACK (1001) or status/TC reply."""
-    port = int(device.get("port") or 3811)
+    """Send AMP/Cinedeck command over a locked pooled TCP session with automatic reconnect."""
+    port = max(1, min(65535, int(device.get("port") or 3811)))
     host = (device.get("host") or "").strip()
-    if not host or not port:
-        return False, "Host/port not configured", None, None
+    if not host:
+        return False, "Host not configured", None, None
 
+    use_framing = bool(CONFIG.get("use_amp_framing", True))
+    amp_ch = resolve_backend_amp_channel(device)
     term = decode_terminator(device.get("command_terminator", "\\n"))
-    frames = build_amp_frames(device, opcode, term)
     timeout = float(device.get("timeout_seconds", 1.0))
+    clean_op = opcode.strip()
+    sess_key = (host, port, amp_ch, use_framing)
 
-    try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            chunks = []
-            for frame in frames:
-                sock.sendall(frame)
-                sock.settimeout(read_timeout)
+    for attempt in range(2):
+        with SESSION_LOCK:
+            sock = SESSION_CACHE.get(sess_key)
+            created = False
+            if sock is None:
                 try:
-                    while True:
-                        part = sock.recv(2048)
-                        if not part:
-                            break
-                        chunks.append(part)
-                        if len(part) < 2048:
-                            break
-                except socket.timeout:
-                    pass
-        ok, msg, parsed_state, parsed_tc = parse_amp_reply(b"".join(chunks))
-        return ok, msg, parsed_state, parsed_tc
-    except OSError as exc:
-        return False, f"TCP error: {exc}", "Error", None
+                    sock = socket.create_connection((host, port), timeout=timeout)
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    SESSION_CACHE[sess_key] = sock
+                    created = True
+                except OSError as exc:
+                    if attempt == 1:
+                        return False, f"TCP error: {exc}", "Error", None
+                    continue
+
+        try:
+            chunks = []
+            if created and use_framing:
+                crat_payload = f"2{len(amp_ch):02d}{amp_ch}"
+                crat_frame = f"CRAT{len(crat_payload):04d}{crat_payload}{term}".encode("utf-8")
+                sock.sendall(crat_frame)
+                crat_reply = _recv_available(sock, read_timeout)
+                if crat_reply:
+                    chunks.append(crat_reply)
+
+            payload = (
+                f"CMDS{len(clean_op):04d}{clean_op}{term}".encode("utf-8")
+                if use_framing
+                else (clean_op + term).encode("utf-8")
+            )
+            sock.sendall(payload)
+            cmd_reply = _recv_available(sock, read_timeout)
+            if cmd_reply:
+                chunks.append(cmd_reply)
+
+            ok, msg, parsed_state, parsed_tc = parse_amp_reply(b"".join(chunks))
+            return ok, msg, parsed_state, parsed_tc
+        except OSError as exc:
+            _close_cached_session(sess_key)
+            if attempt == 1:
+                return False, f"TCP error: {exc}", "Error", None
+    return False, "TCP connection failed", "Error", None
 
 
 def poll_single_device(device: dict):
@@ -302,7 +359,7 @@ def poll_single_device(device: dict):
         now = time.strftime("%H:%M:%S")
         status_op = resolve_amp_opcode(device, "status")
         if status_op:
-            ok, msg, parsed_state, parsed_tc = tcp_send_amp(device, status_op, read_timeout=0.18)
+            ok, msg, parsed_state, parsed_tc = tcp_send_amp(device, status_op, read_timeout=0.16)
             st["online"] = ok
             st["last_time"] = now
             if not ok:
@@ -319,14 +376,14 @@ def poll_single_device(device: dict):
         if device.get("timecode", False):
             tc_op = resolve_amp_opcode(device, "timecode")
             if tc_op:
-                ok_tc, _, _, parsed_tc = tcp_send_amp(device, tc_op, read_timeout=0.18)
+                ok_tc, _, _, parsed_tc = tcp_send_amp(device, tc_op, read_timeout=0.16)
                 if ok_tc and parsed_tc:
                     st["tc"] = parsed_tc
 
 
 def background_poll_loop():
     """Daemon worker that polls enabled devices concurrently without blocking UI commands."""
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    with ThreadPoolExecutor(max_workers=12, thread_name_prefix="amp-poll") as pool:
         while True:
             interval_s = max(0.25, min(10.0, float(CONFIG.get("poll_interval_ms", 1000)) / 1000.0))
             start = time.monotonic()
@@ -364,7 +421,7 @@ def send_action(device: dict, action: str):
             st.update(last_action=action.upper(), last_result="AMP opcode not configured", last_time=now, confirmed=False)
             return False, f"{action.title()} AMP command is not configured."
 
-        ok, result, parsed_state, parsed_tc = tcp_send_amp(device, opcode, read_timeout=0.25)
+        ok, result, parsed_state, parsed_tc = tcp_send_amp(device, opcode, read_timeout=0.22)
         st.update(last_action=f"{action.upper()} [{opcode}]", last_result=result, last_time=now, online=ok)
         if parsed_tc:
             st["tc"] = parsed_tc
@@ -390,12 +447,37 @@ def send_action(device: dict, action: str):
         return True, result
 
 
+def dispatch_actions_concurrent(ids: list[str], action: str) -> list[dict]:
+    """Execute transport actions across multiple channels simultaneously."""
+    def _run_one(did: str) -> dict:
+        d = find_device(did)
+        if not d or not d.get("enabled", True):
+            return {"id": did, "ok": False, "message": "Unknown or disabled recorder"}
+        ok, msg = send_action(d, action)
+        return {"id": did, "ok": ok, "message": msg}
+
+    if len(ids) <= 1:
+        return [_run_one(did) for did in ids]
+    return list(ACTION_POOL.map(_run_one, ids))
+
+
 def find_device(device_id: str):
     with CONFIG_LOCK:
         for d in CONFIG.get("devices", []):
             if d.get("id") == device_id:
                 return d
     return None
+
+
+@app.get("/api/health")
+def api_health():
+    with SESSION_LOCK:
+        active_sessions = len(SESSION_CACHE)
+    return jsonify(
+        ok=True,
+        live_mode=bool(CONFIG.get("live_mode", False)),
+        active_sessions=active_sessions,
+    )
 
 
 @app.get("/api/config")
@@ -435,15 +517,7 @@ def api_action():
     ids = data.get("ids", [])
     if action not in ("record", "stop", "play", "status", "timecode"):
         return jsonify(error="Invalid action"), 400
-    outcomes = []
-    for did in ids:
-        d = find_device(did)
-        if not d or not d.get("enabled", True):
-            outcomes.append({"id": did, "ok": False, "message": "Unknown or disabled recorder"})
-            continue
-        ok, msg = send_action(d, action)
-        outcomes.append({"id": did, "ok": ok, "message": msg})
-    return jsonify(results=outcomes)
+    return jsonify(results=dispatch_actions_concurrent(ids, action))
 
 
 @app.post("/api/gang")
@@ -454,12 +528,7 @@ def api_gang():
     action = data.get("action")
     if action not in ("record", "stop", "play"):
         return jsonify(error="Invalid action"), 400
-    outcomes = []
-    for did in ids:
-        d = find_device(did)
-        ok, msg = send_action(d, action)
-        outcomes.append({"id": did, "ok": ok, "message": msg})
-    return jsonify(results=outcomes)
+    return jsonify(results=dispatch_actions_concurrent(ids, action))
 
 
 @app.post("/api/gang/select-all")
@@ -469,57 +538,78 @@ def api_gang_select_all():
     target_gang = bool(data.get("gang", True))
     updated_ids = []
     skipped_disabled = 0
+    changed = False
     with CONFIG_LOCK:
         for d in CONFIG.get("devices", []):
             if d.get("enabled", True):
-                d["gang"] = target_gang
+                if bool(d.get("gang", False)) != target_gang:
+                    d["gang"] = target_gang
+                    changed = True
                 updated_ids.append(d["id"])
             else:
                 skipped_disabled += 1
-        save_config(CONFIG)
+        if changed:
+            save_config(CONFIG)
     return jsonify(ok=True, gang=target_gang, updated_ids=updated_ids, skipped_disabled=skipped_disabled)
 
 
 @app.post("/api/settings")
 def api_settings():
     data = request.get_json(force=True)
+    changed = False
+    reset_sessions = False
     with CONFIG_LOCK:
-        if "live_mode" in data:
+        if "live_mode" in data and bool(data["live_mode"]) != CONFIG.get("live_mode", False):
             CONFIG["live_mode"] = bool(data["live_mode"])
-        if "use_amp_framing" in data:
+            changed = True
+            if not CONFIG["live_mode"]:
+                reset_sessions = True
+        if "use_amp_framing" in data and bool(data["use_amp_framing"]) != CONFIG.get("use_amp_framing", True):
             CONFIG["use_amp_framing"] = bool(data["use_amp_framing"])
-        if "poll_enabled" in data:
+            changed = True
+            reset_sessions = True
+        if "poll_enabled" in data and bool(data["poll_enabled"]) != CONFIG.get("poll_enabled", True):
             CONFIG["poll_enabled"] = bool(data["poll_enabled"])
+            changed = True
         if "poll_interval_ms" in data:
-            CONFIG["poll_interval_ms"] = max(250, min(10000, int(data["poll_interval_ms"])))
+            new_ms = max(250, min(10000, int(data["poll_interval_ms"])))
+            if new_ms != CONFIG.get("poll_interval_ms", 1000):
+                CONFIG["poll_interval_ms"] = new_ms
+                changed = True
         if "machine_count" in data:
             count = max(1, min(10, int(data["machine_count"])))
-            existing = {(int(d.get("machine_number", 1)), str(d.get("channel", "CH1"))): d for d in CONFIG.get("devices", [])}
-            rebuilt = []
-            for machine in range(1, count + 1):
-                for ch in range(1, 5):
-                    channel = f"CH{ch}"
-                    d = existing.get((machine, channel))
-                    if d is None:
-                        d = {
-                            "id": f"ddr{machine}_{channel.lower()}", "machine_number": machine,
-                            "name": f"Cinedeck {machine} - {channel}", "host": "", "port": 3811,
-                            "gang": False, "enabled": True,
-                            "record_command": "2002", "stop_command": "2000", "play_command": "2001",
-                            "status_command": "612002", "timecode_command": "610C",
-                            "command_terminator": "\\n", "timeout_seconds": 1.0,
-                            "deck_name": str(machine), "channel": channel,
-                            "amp_channel": _default_amp_channel(machine, ch), "timecode": False
-                        }
-                    else:
-                        d["machine_number"] = machine
-                        d["channel"] = channel
-                        d.setdefault("name", f"Cinedeck {machine} - {channel}")
-                        d.setdefault("amp_channel", _default_amp_channel(machine, ch))
-                    rebuilt.append(d)
-            CONFIG["devices"] = rebuilt
-            CONFIG["machine_count"] = count
-        save_config(CONFIG)
+            if count != CONFIG.get("machine_count", 1):
+                existing = {(int(d.get("machine_number", 1)), str(d.get("channel", "CH1"))): d for d in CONFIG.get("devices", [])}
+                rebuilt = []
+                for machine in range(1, count + 1):
+                    for ch in range(1, 5):
+                        channel = f"CH{ch}"
+                        d = existing.get((machine, channel))
+                        if d is None:
+                            d = {
+                                "id": f"ddr{machine}_{channel.lower()}", "machine_number": machine,
+                                "name": f"Cinedeck {machine} - {channel}", "host": "", "port": 3811,
+                                "gang": False, "enabled": True,
+                                "record_command": "2002", "stop_command": "2000", "play_command": "2001",
+                                "status_command": "612002", "timecode_command": "610C",
+                                "command_terminator": "\\n", "timeout_seconds": 1.0,
+                                "deck_name": str(machine), "channel": channel,
+                                "amp_channel": _default_amp_channel(machine, ch), "timecode": False
+                            }
+                        else:
+                            d["machine_number"] = machine
+                            d["channel"] = channel
+                            d.setdefault("name", f"Cinedeck {machine} - {channel}")
+                            d.setdefault("amp_channel", _default_amp_channel(machine, ch))
+                        rebuilt.append(d)
+                CONFIG["devices"] = rebuilt
+                CONFIG["machine_count"] = count
+                changed = True
+                reset_sessions = True
+        if changed:
+            save_config(CONFIG)
+        if reset_sessions:
+            _close_all_sessions()
     return jsonify(
         live_mode=CONFIG["live_mode"],
         use_amp_framing=CONFIG["use_amp_framing"],
@@ -532,16 +622,19 @@ def api_settings():
 @app.post("/api/devices")
 def api_devices():
     data = request.get_json(force=True)
+    changed = False
+    reset_sessions = False
     with CONFIG_LOCK:
         if data.get("operation") == "add":
             m_no = int(data.get("machine_number") or 1)
             ch_str = data.get("channel", "CH1")
             ch_num = int(str(ch_str).replace("CH", "") or 1)
+            port_val = max(1, min(65535, int(data.get("port") or 3811)))
             d = {
                 "id": "ddr_" + uuid.uuid4().hex[:7],
                 "name": data.get("name") or "New Cinedeck",
-                "host": data.get("host", ""),
-                "port": int(data.get("port") or 3811),
+                "host": (data.get("host") or "").strip(),
+                "port": port_val,
                 "enabled": True,
                 "gang": False,
                 "record_command": data.get("record_command") or "2002",
@@ -558,6 +651,8 @@ def api_devices():
                 "timecode": bool(data.get("timecode", False)),
             }
             CONFIG.setdefault("devices", []).append(d)
+            changed = True
+            reset_sessions = True
         elif data.get("operation") == "update":
             d = find_device(data.get("id"))
             if not d:
@@ -569,10 +664,23 @@ def api_devices():
                 "deck_name", "channel", "amp_channel", "timecode"
             ):
                 if k in data:
-                    d[k] = data[k]
+                    val = data[k]
+                    if k == "port":
+                        val = max(1, min(65535, int(val or 3811)))
+                    elif k == "host":
+                        val = str(val or "").strip()
+                    if d.get(k) != val:
+                        d[k] = val
+                        changed = True
+                        if k in ("host", "port", "channel", "command_terminator"):
+                            reset_sessions = True
         elif data.get("operation") == "delete":
+            before = len(CONFIG.get("devices", []))
             CONFIG["devices"] = [d for d in CONFIG.get("devices", []) if d["id"] != data.get("id")]
             STATE.pop(data.get("id"), None)
+            if len(CONFIG["devices"]) != before:
+                changed = True
+                reset_sessions = True
         else:
             return jsonify(error="Unsupported operation"), 400
 
@@ -582,9 +690,17 @@ def api_devices():
                 machine_no = int(current.get("machine_number", 1))
                 for sibling in CONFIG.get("devices", []):
                     if int(sibling.get("machine_number", 1)) == machine_no:
-                        sibling["host"] = current.get("host", "")
-                        sibling["port"] = int(current.get("port") or 3811)
-        save_config(CONFIG)
+                        new_host = (current.get("host") or "").strip()
+                        new_port = max(1, min(65535, int(current.get("port") or 3811)))
+                        if sibling.get("host") != new_host or sibling.get("port") != new_port:
+                            sibling["host"] = new_host
+                            sibling["port"] = new_port
+                            changed = True
+                            reset_sessions = True
+        if changed:
+            save_config(CONFIG)
+        if reset_sessions:
+            _close_all_sessions()
     return jsonify(ok=True)
 
 
@@ -595,9 +711,10 @@ def api_test():
     if not d:
         return jsonify(ok=False, message="Device not found"), 404
     try:
-        if not d.get("host") or not int(d.get("port") or 0):
+        port = max(1, min(65535, int(d.get("port") or 0)))
+        if not d.get("host") or not port:
             return jsonify(ok=False, message="Set IP and TCP port first")
-        with socket.create_connection((d["host"], int(d["port"])), timeout=float(d.get("timeout_seconds", 1.0))):
+        with socket.create_connection((d["host"], port), timeout=float(d.get("timeout_seconds", 1.0))):
             return jsonify(ok=True, message="TCP connection succeeded on AMP port")
     except OSError as e:
         return jsonify(ok=False, message=str(e))
@@ -608,6 +725,16 @@ def index():
     return render_template("index.html")
 
 
+def open_browser_once(url: str = "http://127.0.0.1:5555"):
+    global _BROWSER_OPENED
+    if _BROWSER_OPENED:
+        return
+    if os.environ.get("WERKZEUG_RUN_MAIN") not in (None, "true"):
+        return
+    _BROWSER_OPENED = True
+    threading.Timer(0.8, lambda: webbrowser.open(url, new=2)).start()
+
+
 if __name__ == "__main__":
     import flask.cli
 
@@ -616,5 +743,5 @@ if __name__ == "__main__":
     threading.Thread(target=background_poll_loop, daemon=True, name="amp-poller").start()
     print("Universal GVG AMP Controller starting. Default is DRY RUN.")
     print("Open http://127.0.0.1:5555")
-    threading.Timer(0.8, lambda: webbrowser.open("http://127.0.0.1:5555", new=2)).start()
+    open_browser_once("http://127.0.0.1:5555")
     app.run(host="127.0.0.1", port=5555, debug=False, threaded=True)
