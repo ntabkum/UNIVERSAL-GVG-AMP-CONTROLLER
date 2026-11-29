@@ -12,7 +12,7 @@ Includes background concurrent status/timecode polling and per-device locking.
 Default mode is DRY RUN until live_mode is enabled.
 
 Install:  python -m pip install flask
-Run:      python nt_amp_control1.py
+Run:      python nt_amp_control.py
 Open:     http://127.0.0.1:5555
 """
 from __future__ import annotations
