@@ -1,0 +1,460 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Universal GVG AMP Controller by นวปฎล ทับคำ</title>
+  <style>
+    *{box-sizing:border-box} :root{color-scheme:dark}
+    body{margin:0;background:#252525;color:#c9c9c9;font:13px Arial,Helvetica,sans-serif}
+    header{height:38px;background:#2c2c2c;text-align:center;font-weight:bold;letter-spacing:.5px;padding:11px}
+    nav{display:flex;justify-content:center;gap:8px;background:#1f1f1f;padding:8px}
+    nav button{background:#343434;color:#ccc;border:0;padding:9px 24px;border-radius:6px;font-weight:bold;cursor:pointer}
+    .tab{display:none}.tab.active{display:block}
+    .channel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(600px,1fr));gap:12px;padding:12px}
+    .channel{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px 52px;gap:6px;align-items:stretch;background:#3d3d3d;border:2px solid transparent;border-radius:12px;box-shadow:0 9px 0 #292929;min-height:84px;padding:5px;min-width:0;transition:border-color .2s,box-shadow .2s,background .2s}
+    @keyframes rec-pulse{
+      0%,100%{box-shadow:0 0 0 1px #ff2e2e,0 0 14px rgba(255,46,46,.45),0 9px 0 #1d1d1d}
+      50%{box-shadow:0 0 0 2px #ff5252,0 0 22px rgba(255,60,60,.75),0 9px 0 #1d1d1d}
+    }
+    .channel.recording{background:#6b1419;border-color:#ff3030;animation:rec-pulse 1.6s infinite ease-in-out}
+    .channel.recording .channel-main{background:#4d161b}
+    .channel.recording .tcbox{background:#8f0000;border-color:#ff6b6b;color:#ffffff}
+    .channel.recording .tcbox small{color:#ffd1d1}
+    .channel.recording .chname{color:#ffffff}
+    .channel.recording .recbtn{background:#d60000;color:#ffffff}
+    .channel.disabled-ch{opacity:.55}
+    .channel-main{background:#555;border-radius:11px;display:grid;grid-template-columns:minmax(130px,160px) minmax(90px,1fr) minmax(120px,155px);align-items:center;padding:8px;gap:8px;min-width:0;transition:background .2s}
+    .tcbox{border:2px solid #686868;border-radius:28px;text-align:center;font-weight:bold;font-size:19px;font-variant-numeric:tabular-nums;padding:8px;color:#eee;white-space:nowrap}
+    .tcbox small{display:block;font-size:10px;color:#aaa}
+    .chname{font-size:17px;font-weight:bold;overflow:hidden;text-overflow:ellipsis}
+    .chsub{font-size:11px;color:#bbb;font-weight:normal;margin-top:3px}
+    .meta{text-align:right;font-size:12px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
+    .meta strong{font-size:14px}
+    .ip-display{display:block;color:#d9e7f2;font-weight:600;margin-top:4px}
+    .gang-pill{display:inline-block;margin-top:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#2f4b2b;color:#b8f0a8}
+    .rec-pill{display:inline-block;margin-top:4px;margin-right:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#d60000;color:#fff}
+    .recbtn,.stopbtn,.playbtn{border:0;border-radius:10px;cursor:pointer;font-size:26px;color:#ddd}
+    .recbtn{background:#641d22}.stopbtn{background:#333a40}.playbtn{background:#2f536d;color:#e5f2ff}
+    .recbtn:hover{background:#a50000}.stopbtn:hover{background:#53606b}
+    .formrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px;background:#1c1c1c;margin-top:10px;border-radius:8px}
+    .formrow input,.formrow select,.settings input,.settings select{background:#1c1c1c;border:1px solid #5b5b5b;border-radius:8px;color:#ccc;padding:8px}
+    .btn{border:0;border-radius:9px;background:#3d3d3d;color:#ccc;padding:10px 18px;cursor:pointer;font-weight:bold}
+    .btn.red{background:#a60000;color:white}.btn.gold{background:#7e795d;color:white}.btn.blue{background:#4d5965;color:white}
+    .bottom-controls{margin:10px;background:#1f1f1f;padding:12px;border-radius:10px;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+    .bottom-controls button{min-width:140px}.bottom-controls .spacer{flex:1}
+    .settings{padding:12px;margin:12px;background:#1f1f1f;border-radius:10px}
+    .settings table{width:100%;border-collapse:separate;border-spacing:8px 10px}
+    .settings th{background:#282828;padding:12px;color:#999}
+    .settings input[type=text]{width:100%;font-size:15px}.settings select{min-width:76px}.settings .checkbox{text-align:center}
+    .settings input.shared-network:disabled{background:#353535;color:#777;border-color:#444;cursor:not-allowed;opacity:.65}
+    .statusline{padding:8px 12px;color:#8ab0d5}
+    .notice{padding:10px;background:#332b1c;border:1px solid #6b5427;border-radius:8px;margin:10px}
+    .settings-actions{text-align:center;padding:8px}
+    @media(max-width:650px){
+      .channel-grid{grid-template-columns:1fr}
+      .channel-main{grid-template-columns:125px minmax(0,1fr)}
+      .meta{grid-column:1/-1;text-align:left}
+      .channel{grid-template-columns:minmax(0,1fr) 42px 42px 42px}
+      .recbtn,.stopbtn,.playbtn{font-size:21px}
+      .settings{overflow-x:auto}.settings table{min-width:1100px}
+    }
+
+    /* Theme palettes */
+    body[data-theme="yellowgreen"]{background:#27351e;color:#e8edcf}
+    body[data-theme="yellowgreen"] header{background:#42572d}
+    body[data-theme="yellowgreen"] nav,body[data-theme="yellowgreen"] .bottom-controls,body[data-theme="yellowgreen"] .settings{background:#344627}
+    body[data-theme="yellowgreen"] nav button,body[data-theme="yellowgreen"] .btn{background:#657d3e;color:#f3f7dd}
+    body[data-theme="yellowgreen"] .channel{background:#4a6133;box-shadow:0 9px 0 #26351b}
+    body[data-theme="yellowgreen"] .channel-main{background:#617a40}
+    body[data-theme="yellowgreen"] .tcbox{border-color:#9aaa64;color:#f5f7dc}
+    body[data-theme="yellowgreen"] .formrow{background:#344627}
+    body[data-theme="yellowgreen"] .formrow input,body[data-theme="yellowgreen"] .formrow select,body[data-theme="yellowgreen"] .settings input,body[data-theme="yellowgreen"] .settings select{background:#29381f;border-color:#71864c;color:#eaf0d1}
+    body[data-theme="yellowgreen"] .settings th{background:#42572d;color:#d5e0b2}
+    body[data-theme="yellowgreen"] .notice{background:#4c512b;border-color:#b0a94c}
+    body[data-theme="yellowgreen"] .ip-display{color:#e3edc3}
+
+    body[data-theme="broadcast"]{background:#202326;color:#d5d9dc}
+    body[data-theme="broadcast"] header{background:#30353a}
+    body[data-theme="broadcast"] nav,body[data-theme="broadcast"] .bottom-controls,body[data-theme="broadcast"] .settings{background:#282d31}
+    body[data-theme="broadcast"] nav button,body[data-theme="broadcast"] .btn{background:#414950;color:#e3e7e9}
+    body[data-theme="broadcast"] .channel{background:#3b4146;box-shadow:0 9px 0 #1a1d20}
+    body[data-theme="broadcast"] .channel-main{background:#50575d}
+    body[data-theme="broadcast"] .formrow,body[data-theme="broadcast"] .settings th{background:#30363b}
+    body[data-theme="broadcast"] .formrow input,body[data-theme="broadcast"] .formrow select,body[data-theme="broadcast"] .settings input,body[data-theme="broadcast"] .settings select{background:#24292d;color:#ddd;border-color:#606970}
+
+    body[data-theme="blue"]{background:#142536;color:#dce9f4}
+    body[data-theme="blue"] header{background:#244561}
+    body[data-theme="blue"] nav,body[data-theme="blue"] .bottom-controls,body[data-theme="blue"] .settings{background:#1c354b}
+    body[data-theme="blue"] nav button,body[data-theme="blue"] .btn{background:#356080;color:#edf7ff}
+    body[data-theme="blue"] .channel{background:#2b4c66;box-shadow:0 9px 0 #132536}
+    body[data-theme="blue"] .channel-main{background:#3c6684}
+    body[data-theme="blue"] .formrow,body[data-theme="blue"] .settings th{background:#23445d}
+    body[data-theme="blue"] .formrow input,body[data-theme="blue"] .formrow select,body[data-theme="blue"] .settings input,body[data-theme="blue"] .settings select{background:#172e42;color:#dce9f4;border-color:#4c718e}
+
+    body[data-theme="tally"]{background:#291f14;color:#f3e3cc}
+    body[data-theme="tally"] header{background:#4a3319;color:#ffe6bd}
+    body[data-theme="tally"] nav,body[data-theme="tally"] .bottom-controls,body[data-theme="tally"] .settings{background:#362717}
+    body[data-theme="tally"] nav button,body[data-theme="tally"] .btn{background:#6e491f;color:#fff1d6}
+    body[data-theme="tally"] .channel{background:#47321b;box-shadow:0 9px 0 #1c140c}
+    body[data-theme="tally"] .channel-main{background:#5d4123}
+    body[data-theme="tally"] .tcbox{border-color:#c78b38;color:#ffdfb0}
+    body[data-theme="tally"] .tcbox small{color:#d8b382}
+    body[data-theme="tally"] .ip-display{color:#f5cf96}
+    body[data-theme="tally"] .formrow,body[data-theme="tally"] .settings th{background:#453019;color:#f2d7ad}
+    body[data-theme="tally"] .formrow input,body[data-theme="tally"] .formrow select,body[data-theme="tally"] .settings input,body[data-theme="tally"] .settings select{background:#24190e;border-color:#7c5426;color:#f5e4ca}
+    body[data-theme="tally"] .notice{background:#4a3818;border-color:#b57c2a;color:#ffe3b3}
+
+    body[data-theme="mcr"]{background:#191d24;color:#d8e0ea}
+    body[data-theme="mcr"] header{background:#272e3a;color:#eef3f8}
+    body[data-theme="mcr"] nav,body[data-theme="mcr"] .bottom-controls,body[data-theme="mcr"] .settings{background:#202630}
+    body[data-theme="mcr"] nav button,body[data-theme="mcr"] .btn{background:#364152;color:#e6eef7}
+    body[data-theme="mcr"] .channel{background:#2b3340;box-shadow:0 9px 0 #12161c}
+    body[data-theme="mcr"] .channel-main{background:#3a4557}
+    body[data-theme="mcr"] .tcbox{border-color:#687b96;color:#eef4fa}
+    body[data-theme="mcr"] .tcbox small{color:#9fb0c7}
+    body[data-theme="mcr"] .ip-display{color:#b9d4f0}
+    body[data-theme="mcr"] .formrow,body[data-theme="mcr"] .settings th{background:#272e3a;color:#cfd9e6}
+    body[data-theme="mcr"] .formrow input,body[data-theme="mcr"] .formrow select,body[data-theme="mcr"] .settings input,body[data-theme="mcr"] .settings select{background:#161a21;border-color:#4b586e;color:#dce4ee}
+    body[data-theme="mcr"] .notice{background:#293242;border-color:#5b6f8c;color:#dce6f2}
+
+    body[data-theme="light"]{color-scheme:light;background:#eef1e7;color:#293326}
+    body[data-theme="light"] header{background:#d5dfc1;color:#26351e}
+    body[data-theme="light"] nav,body[data-theme="light"] .bottom-controls,body[data-theme="light"] .settings{background:#dfe7d2}
+    body[data-theme="light"] nav button,body[data-theme="light"] .btn{background:#a9bd8c;color:#20301a}
+    body[data-theme="light"] .channel{background:#d4dfc1;box-shadow:0 9px 0 #bdcba7}
+    body[data-theme="light"] .channel-main{background:#e7eddc}
+    body[data-theme="light"] .tcbox{color:#283522;border-color:#a5b58e}
+    body[data-theme="light"] .tcbox small{color:#58664b}
+    body[data-theme="light"] .ip-display{color:#3d6040}
+    body[data-theme="light"] .formrow,body[data-theme="light"] .settings th{background:#d4dfc1;color:#293326}
+    body[data-theme="light"] .formrow input,body[data-theme="light"] .formrow select,body[data-theme="light"] .settings input,body[data-theme="light"] .settings select{background:#f5f8f0;color:#293326;border-color:#a4b48d}
+    body[data-theme="light"] .notice{background:#f0f4e6;border-color:#b4c394;color:#34432b}
+
+    /* Per-theme ON-AIR / RECORDING accents */
+    body[data-theme="yellowgreen"] .channel.recording{background:#6e1919;border-color:#ff4747}
+    body[data-theme="yellowgreen"] .channel.recording .channel-main{background:#521a1a}
+
+    body[data-theme="broadcast"] .channel.recording{background:#66151a;border-color:#ff3333}
+    body[data-theme="broadcast"] .channel.recording .channel-main{background:#471418}
+
+    body[data-theme="blue"] .channel.recording{background:#6b1522;border-color:#ff3b56}
+    body[data-theme="blue"] .channel.recording .channel-main{background:#4a1521}
+
+    body[data-theme="tally"] .channel.recording{background:#7a1111;border-color:#ff2a2a}
+    body[data-theme="tally"] .channel.recording .channel-main{background:#591212}
+    body[data-theme="tally"] .channel.recording .tcbox{background:#b30000;border-color:#ff8080}
+
+    body[data-theme="mcr"] .channel.recording{background:#69141d;border-color:#ff384c}
+    body[data-theme="mcr"] .channel.recording .channel-main{background:#49131b}
+
+    body[data-theme="light"] .channel.recording{background:#ffd6d6;border-color:#d90000;box-shadow:0 0 0 1px #d90000,0 0 12px rgba(217,0,0,.28),0 9px 0 #c99b9b}
+    body[data-theme="light"] .channel.recording .channel-main{background:#ffeaea}
+    body[data-theme="light"] .channel.recording .tcbox{background:#c90000;border-color:#8f0000;color:#ffffff}
+    body[data-theme="light"] .channel.recording .chname{color:#7a0000}
+    body[data-theme="light"] .channel.recording .ip-display{color:#8f1d1d}
+  </style>
+</head>
+<body data-theme="yellowgreen">
+  <header>▼　UNIVERSAL GVG AMP CONTROLLER by นวปฎล ทับคำ  ▼</header>
+  <nav>
+    <button onclick="tab('control')">CONTROL</button>
+    <button onclick="tab('settings')">SETTINGS</button>
+  </nav>
+  <div id="control" class="tab active">
+    <div id="channels" class="channel-grid"></div>
+    <div class="bottom-controls">
+      <button class="btn" onclick="selectAll(true)">SELECT ALL</button>
+      <span>GANG DECKS:</span>
+      <button class="btn red" onclick="gang('record')">●　GANG RECORD</button>
+      <button class="btn gold" onclick="gang('stop')">■　GANG STOP</button>
+      <button class="btn blue" onclick="allAction('stop')">■　STOP ALL ENABLED</button>
+      <span class="spacer"></span>
+      <button class="btn" onclick="selectAll(false)">CLEAR SELECTION</button>
+    </div>
+    <div id="message" class="statusline"></div>
+  </div>
+  <div id="settings" class="tab">
+    <div class="settings">
+      <div class="notice">GVG AMP protocol enabled (Stop=2000, Play=2001, Record=2002, Status=612002, Timecode=610C over TCP/3811). Network settings are set on CH1 and mirrored to CH2–CH4. SELECT ALL sets GANG on enabled channels and omits disabled channels.</div>
+      <div class="formrow">
+        <label><input type="checkbox" id="liveModeCheck" onchange="toggleLiveMode(this.checked)"> LIVE MODE (unchecked = DRY RUN)</label>
+        <label><input type="checkbox" id="ampFramingCheck" onchange="toggleAmpFraming(this.checked)"> USE CRAT / CMDS FRAMING</label>
+        <label><input type="checkbox" id="pollEnabledCheck" onchange="togglePolling(this.checked)"> BACKGROUND STATUS &amp; TC POLLING</label>
+        <label>POLL RATE:
+          <select id="pollIntervalSelect" onchange="changePollInterval(this.value)">
+            <option value="500">500 ms</option>
+            <option value="1000">1.0 sec</option>
+            <option value="2000">2.0 sec</option>
+            <option value="3000">3.0 sec</option>
+          </select>
+        </label>
+      </div>
+      <div class="formrow">
+        <label>UI THEME:
+          <select id="themeSelect" onchange="setTheme(this.value)">
+            <option value="yellowgreen">Yellow / Green</option>
+            <option value="broadcast">Dark Broadcast</option>
+            <option value="blue">Blue Broadcast</option>
+            <option value="tally">Amber / Tally</option>
+            <option value="mcr">Slate / Master Control</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <span>Preview immediately; preference is saved in this browser.</span>
+      </div>
+      <div class="formrow">
+        <label>NUMBER OF MACHINES:
+          <select id="machineCount" onchange="machineCountChanged()">
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+            <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+            <option value="10">10</option>
+          </select>
+        </label>
+        <span>Each machine has CH1–CH4</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>MACHINE / CHANNEL</th><th>CHANNEL NAME</th><th>DECK NAME</th>
+            <th>IP ADDRESS</th><th>TCP PORT</th><th>UI AMP LABEL</th>
+            <th>DECK CHANNEL</th><th>TIMECODE</th><th>GANG</th><th>ENABLED</th>
+          </tr>
+        </thead>
+        <tbody id="settingsRows"></tbody>
+      </table>
+      <div class="settings-actions">
+        <button class="btn" onclick="saveAllSettings()">SAVE CONFIGURATION</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    let cfg={devices:[],live_mode:false,use_amp_framing:true,poll_enabled:true,poll_interval_ms:1000},states={},renderedStructureKey='',pollTimer=null;
+
+    async function api(url,body){
+      let r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+      return r.json();
+    }
+    function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+    const THEME_KEY='universal_gvg_amp_theme';
+    function setTheme(value){
+      let allowed=['yellowgreen','broadcast','blue','tally','mcr','light'];
+      if(!allowed.includes(value))value='yellowgreen';
+      document.body.dataset.theme=value;
+      try{localStorage.setItem(THEME_KEY,value)}catch(e){}
+      let sel=document.getElementById('themeSelect');if(sel)sel.value=value;
+    }
+    function loadTheme(){
+      let v='yellowgreen';
+      try{v=localStorage.getItem(THEME_KEY)||v}catch(e){}
+      setTheme(v);
+    }
+    loadTheme();
+
+    function isConfirmedRecording(state){
+      let v=String(state||'').trim().toLowerCase();
+      return ['recording','rec','record','record state','recording state'].includes(v);
+    }
+
+    function structureSignature(devices){
+      return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.host}|${d.port}|${d.timecode?1:0}|${d.gang?1:0}|${d.enabled!==false?1:0}`).join(';;');
+    }
+
+    function buildChannelCards(){
+      let list=cfg.devices;
+      document.getElementById('channels').innerHTML=list.map((d,i)=>{
+        let enabled=d.enabled!==false;
+        let gangBadge=d.gang?'<span class="gang-pill">GANG</span>':'';
+        return `<div class="channel ${enabled?'':'disabled-ch'}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small>${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display">${esc(d.host||'IP not configured')}:${esc(d.port||3811)}</span><span data-role="rec-badge"></span>${gangBadge}</div></div><button class="recbtn" title="Record (AMP 2002)" onclick="action('${d.id}','record')">●</button><button class="playbtn" title="Play (AMP 2001)" onclick="action('${d.id}','play')">▶</button><button class="stopbtn" title="Stop (AMP 2000)" onclick="action('${d.id}','stop')">■</button></div>`;
+      }).join('');
+      renderedStructureKey=structureSignature(list);
+    }
+
+    function patchChannelStates(){
+      let sig=structureSignature(cfg.devices);
+      if(sig!==renderedStructureKey){
+        buildChannelCards();
+      }
+      for(let d of cfg.devices){
+        let card=document.querySelector(`.channel[data-card-id="${CSS.escape(d.id)}"]`);
+        if(!card)continue;
+        let s=states[d.id]||{};
+        let enabled=d.enabled!==false;
+        let stateText=s.state||(enabled?'Ready':'Disabled');
+        let recording=isConfirmedRecording(stateText);
+        let tcText=d.timecode?(s.tc||'--:--:--:--'):'--:--:--:--';
+
+        card.classList.toggle('recording',recording);
+
+        let tcEl=card.querySelector('[data-role="tc"]');
+        if(tcEl&&tcEl.textContent!==tcText)tcEl.textContent=tcText;
+
+        let stEl=card.querySelector('[data-role="state"]');
+        if(stEl&&stEl.textContent!==stateText)stEl.textContent=stateText;
+
+        let badgeEl=card.querySelector('[data-role="rec-badge"]');
+        if(badgeEl){
+          let wantHtml=recording?'<span class="rec-pill">● REC</span>':'';
+          if(badgeEl.innerHTML!==wantHtml)badgeEl.innerHTML=wantHtml;
+        }
+      }
+    }
+
+    function scheduleStatePoll(){
+      if(pollTimer)clearInterval(pollTimer);
+      let ms=Math.max(400,Math.min(10000,Number(cfg.poll_interval_ms||1000)));
+      pollTimer=setInterval(()=>{
+        if(!document.getElementById('settings').classList.contains('active')){
+          pollStatesOnly();
+        }
+      },ms);
+    }
+
+    async function pollStatesOnly(){
+      try{
+        states=await api('/api/state');
+        patchChannelStates();
+      }catch(e){}
+    }
+
+    async function refresh(){
+      cfg=await api('/api/config');
+      states=await api('/api/state');
+      document.getElementById('liveModeCheck').checked=!!cfg.live_mode;
+      document.getElementById('ampFramingCheck').checked=cfg.use_amp_framing!==false;
+      document.getElementById('pollEnabledCheck').checked=cfg.poll_enabled!==false;
+      let pollSel=document.getElementById('pollIntervalSelect');
+      if(pollSel)pollSel.value=String(cfg.poll_interval_ms||1000);
+      let sel=document.getElementById('themeSelect');
+      if(sel)sel.value=document.body.dataset.theme||'yellowgreen';
+      patchChannelStates();
+      if(!document.getElementById('settings').classList.contains('active'))renderSettings();
+      scheduleStatePoll();
+    }
+
+    function renderSettings(){
+      let count=cfg.machine_count||1;
+      document.getElementById('machineCount').value=count;
+      let rows=[];
+      for(let m=1;m<=count;m++){
+        let first=cfg.devices.find(x=>Number(x.machine_number||1)===m&&x.channel==='CH1')||{};
+        for(let c=1;c<=4;c++){
+          let ch='CH'+c,d=cfg.devices.find(x=>Number(x.machine_number||1)===m&&x.channel===ch)||{id:'',machine_number:m,name:`AMP Machine ${m} - ${ch}`,deck_name:String(m),host:first.host||'',channel:ch,amp_channel:`Vtr${(m-1)*4+c}`,port:first.port||3811,timecode:false,gang:false,enabled:true};
+          let host=c===1?(d.host||first.host||''):(first.host||d.host||'');
+          let port=c===1?(d.port||first.port||3811):(first.port||d.port||3811);
+          let disabled=c!==1?'disabled class="shared-network"':'';
+          rows.push(`<tr data-id="${esc(d.id)}" data-machine="${m}" data-channel="${ch}"><td><strong>MACHINE ${m} / ${ch}</strong></td><td><input type="text" data-k="name" value="${esc(d.name)}" placeholder="Channel name"></td><td><input type="text" data-k="deck_name" value="${esc(d.deck_name||m)}"></td><td><input type="text" data-k="host" value="${esc(host)}" placeholder="IP set on CH1" ${disabled}></td><td><input type="number" data-k="port" value="${esc(port)}" min="1" max="65535" style="width:90px" ${disabled}></td><td><input type="text" data-k="amp_channel" value="${esc(d.amp_channel||('Vtr'+c))}" placeholder="e.g. Deck2-CH${c}" style="width:125px"></td><td><select data-k="channel">${['CH1','CH2','CH3','CH4'].map(x=>`<option ${ch===x?'selected':''}>${x}</option>`).join('')}</select></td><td class="checkbox"><input type="checkbox" data-k="timecode" ${d.timecode?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="gang" ${d.gang?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="enabled" ${d.enabled!==false?'checked':''}></td></tr>`);
+        }
+      }
+      document.getElementById('settingsRows').innerHTML=rows.join('');
+      document.querySelectorAll("#settingsRows tr[data-channel='CH1'] input[data-k='host'],#settingsRows tr[data-channel='CH1'] input[data-k='port']").forEach(el=>el.addEventListener('input',()=>mirrorNetwork(el.closest('tr'),el.dataset.k,el.value)));
+    }
+
+    function mirrorNetwork(ch1row,key,value){
+      let machine=ch1row.dataset.machine;
+      document.querySelectorAll(`#settingsRows tr[data-machine="${machine}"] input[data-k="${key}"]`).forEach(el=>{
+        if(el!==ch1row.querySelector(`[data-k="${key}"]`))el.value=value;
+      });
+    }
+
+    async function selectAll(checked){
+      let res=await api('/api/gang/select-all',{gang:!!checked});
+      await refresh();
+      renderSettings();
+      let count=(res.updated_ids||[]).length;
+      showMsg(checked
+        ? `GANG enabled on ${count} enabled channel(s); disabled channels omitted.`
+        : `GANG cleared on ${count} enabled channel(s); disabled channels omitted.`);
+    }
+
+    async function toggleLiveMode(val){
+      await api('/api/settings',{live_mode:!!val});
+      showMsg(val?'LIVE MODE enabled — AMP commands & background polling active.':'DRY RUN mode enabled — no TCP commands sent.');
+    }
+
+    async function toggleAmpFraming(val){
+      await api('/api/settings',{use_amp_framing:!!val});
+      showMsg(val?'AMP CRAT/CMDS framing enabled.':'Raw AMP opcode mode enabled.');
+    }
+
+    async function togglePolling(val){
+      await api('/api/settings',{poll_enabled:!!val});
+      showMsg(val?'Background status & timecode polling enabled.':'Background polling paused.');
+    }
+
+    async function changePollInterval(ms){
+      let val=parseInt(ms,10)||1000;
+      await api('/api/settings',{poll_interval_ms:val});
+      cfg.poll_interval_ms=val;
+      scheduleStatePoll();
+      showMsg(`Polling interval updated to ${val} ms.`);
+    }
+
+    async function machineCountChanged(){
+      let count=parseInt(document.getElementById('machineCount').value,10)||1;
+      await api('/api/settings',{machine_count:count});
+      cfg=await api('/api/config');
+      renderSettings();
+      patchChannelStates();
+    }
+
+    function tab(which){
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      document.getElementById(which).classList.add('active');
+      if(which==='settings')renderSettings();
+      else pollStatesOnly();
+    }
+
+    async function action(id,a){
+      let r=await api('/api/action',{ids:[id],action:a});
+      showMsg(r.results?.map(x=>x.message).join(' | '));
+      await pollStatesOnly();
+    }
+
+    async function gang(a){
+      let ids=cfg.devices.filter(d=>d.enabled&&d.gang).map(d=>d.id);
+      if(!ids.length){showMsg('No enabled channels are selected for gang control.');return;}
+      let r=await api('/api/action',{ids,action:a});
+      showMsg('Gang '+a.toUpperCase()+': '+(r.results||[]).map(x=>x.id+' '+x.message).join(' · '));
+      await pollStatesOnly();
+    }
+
+    async function allAction(a){
+      let ids=cfg.devices.filter(d=>d.enabled).map(d=>d.id);
+      let r=await api('/api/action',{ids,action:a});
+      showMsg((a==='record'?'Record':'Stop')+' all: '+(r.results||[]).map(x=>x.message).join(' · '));
+      await pollStatesOnly();
+    }
+
+    async function saveAllSettings(){
+      let trs=[...document.querySelectorAll('#settingsRows tr')];
+      for(let tr of trs){
+        let id=tr.dataset.id,machine=parseInt(tr.dataset.machine,10),channel=tr.dataset.channel,values={};
+        tr.querySelectorAll('[data-k]').forEach(el=>{
+          if(el.disabled&&(el.dataset.k==='host'||el.dataset.k==='port'))return;
+          values[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;
+        });
+        let networkFields=channel==='CH1'?{host:values.host,port:parseInt(values.port||3811,10)}:{};
+        if(!id){
+          await api('/api/devices',{
+            operation:'add',machine_number:machine,
+            name:values.name||`AMP Machine ${machine} - ${channel}`,
+            ...networkFields,deck_name:values.deck_name||String(machine),
+            amp_channel:values.amp_channel||`Vtr${parseInt(channel.replace('CH',''),10)}`,
+            channel,timecode:values.timecode,gang:values.gang,enabled:values.enabled
+          });
+        }else{
+          await api('/api/devices',{operation:'update',id,machine_number:machine,...values,...networkFields,channel});
+        }
+      }
+      showMsg('Configuration saved.');
+      await refresh();
+      tab('control');
+    }
+
+    function showMsg(m){document.getElementById('message').textContent=m}
+    refresh();
+  </script>
+</body>
+</html>
