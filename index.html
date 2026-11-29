@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Universal GVG AMP Controller by นวปฎล ทับคำ</title>
+  <title>Universal GVG AMP Controller v.1 by นวปฎล ทับคำ</title>
   <style>
     *{box-sizing:border-box} :root{color-scheme:dark}
     body{margin:0;background:#252525;color:#c9c9c9;font:13px Arial,Helvetica,sans-serif}
@@ -23,6 +23,14 @@
     .channel.recording .tcbox small{color:#ffd1d1}
     .channel.recording .chname{color:#ffffff}
     .channel.recording .recbtn{background:#d60000;color:#ffffff}
+
+    .channel.playing{background:#154a28;border-color:#2ee66b;box-shadow:0 0 0 1px #2ee66b,0 0 14px rgba(46,230,107,.45),0 9px 0 #1d1d1d}
+    .channel.playing .channel-main{background:#183d25}
+    .channel.playing .tcbox{background:#0c6e2e;border-color:#5cf28e;color:#ffffff}
+    .channel.playing .tcbox small{color:#c9ffd9}
+    .channel.playing .chname{color:#ffffff}
+    .channel.playing .playbtn{background:#18a849;color:#ffffff}
+
     .channel.disabled-ch{opacity:.55}
     .channel-main{background:#555;border-radius:11px;display:grid;grid-template-columns:minmax(130px,160px) minmax(90px,1fr) minmax(120px,155px);align-items:center;padding:8px;gap:8px;min-width:0;transition:background .2s}
     .tcbox{border:2px solid #686868;border-radius:28px;text-align:center;font-weight:bold;font-size:19px;font-variant-numeric:tabular-nums;padding:8px;color:#eee;white-space:nowrap}
@@ -34,9 +42,10 @@
     .ip-display{display:block;color:#d9e7f2;font-weight:600;margin-top:4px}
     .gang-pill{display:inline-block;margin-top:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#2f4b2b;color:#b8f0a8}
     .rec-pill{display:inline-block;margin-top:4px;margin-right:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#d60000;color:#fff}
+    .play-pill{display:inline-block;margin-top:4px;margin-right:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#18a849;color:#fff}
     .recbtn,.stopbtn,.playbtn{border:0;border-radius:10px;cursor:pointer;font-size:26px;color:#ddd}
     .recbtn{background:#641d22}.stopbtn{background:#333a40}.playbtn{background:#2f536d;color:#e5f2ff}
-    .recbtn:hover{background:#a50000}.stopbtn:hover{background:#53606b}
+    .recbtn:hover{background:#a50000}.playbtn:hover{background:#18a849;color:#fff}.stopbtn:hover{background:#53606b}
     .formrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px;background:#1c1c1c;margin-top:10px;border-radius:8px}
     .formrow input,.formrow select,.settings input,.settings select{background:#1c1c1c;border:1px solid #5b5b5b;border-radius:8px;color:#ccc;padding:8px}
     .btn{border:0;border-radius:9px;background:#3d3d3d;color:#ccc;padding:10px 18px;cursor:pointer;font-weight:bold}
@@ -154,6 +163,28 @@
     body[data-theme="light"] .channel.recording .tcbox{background:#c90000;border-color:#8f0000;color:#ffffff}
     body[data-theme="light"] .channel.recording .chname{color:#7a0000}
     body[data-theme="light"] .channel.recording .ip-display{color:#8f1d1d}
+
+    /* Per-theme PLAYING (GREEN) accents */
+    body[data-theme="yellowgreen"] .channel.playing{background:#19592d;border-color:#3dff7a;box-shadow:0 0 0 1px #3dff7a,0 0 14px rgba(61,255,122,.45),0 9px 0 #1d2b16}
+    body[data-theme="yellowgreen"] .channel.playing .channel-main{background:#1f4a2b}
+
+    body[data-theme="broadcast"] .channel.playing{background:#144927;border-color:#2ee66b}
+    body[data-theme="broadcast"] .channel.playing .channel-main{background:#183a24}
+
+    body[data-theme="blue"] .channel.playing{background:#124d33;border-color:#32f096}
+    body[data-theme="blue"] .channel.playing .channel-main{background:#163e2d}
+
+    body[data-theme="tally"] .channel.playing{background:#184f24;border-color:#39e65c}
+    body[data-theme="tally"] .channel.playing .channel-main{background:#1b3d22}
+
+    body[data-theme="mcr"] .channel.playing{background:#154a2b;border-color:#2ee673}
+    body[data-theme="mcr"] .channel.playing .channel-main{background:#193b27}
+
+    body[data-theme="light"] .channel.playing{background:#d4f7de;border-color:#0f9d3e;box-shadow:0 0 0 1px #0f9d3e,0 0 12px rgba(15,157,62,.28),0 9px 0 #9bc9aa}
+    body[data-theme="light"] .channel.playing .channel-main{background:#e8fced}
+    body[data-theme="light"] .channel.playing .tcbox{background:#0f9d3e;border-color:#096e2b;color:#ffffff}
+    body[data-theme="light"] .channel.playing .chname{color:#085722}
+    body[data-theme="light"] .channel.playing .ip-display{color:#156e32}
   </style>
 </head>
 <body data-theme="yellowgreen">
@@ -260,6 +291,11 @@
       return ['recording','rec','record','record state','recording state'].includes(v);
     }
 
+    function isConfirmedPlaying(state){
+      let v=String(state||'').trim().toLowerCase();
+      return ['playing','play','play state','playing state'].includes(v);
+    }
+
     function structureSignature(devices){
       return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.amp_channel}|${d.host}|${d.port}|${d.timecode?1:0}|${d.gang?1:0}|${d.enabled!==false?1:0}`).join(';;');
     }
@@ -270,7 +306,7 @@
       grid.innerHTML=list.map((d,i)=>{
         let enabled=d.enabled!==false;
         let gangBadge=d.gang?'<span class="gang-pill">GANG</span>':'';
-        return `<div class="channel ${enabled?'':'disabled-ch'}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small>${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display">${esc(d.host||'IP not configured')}:${esc(d.port||3811)}</span><span data-role="rec-badge"></span>${gangBadge}</div></div><button class="recbtn" title="Record (AMP 2002)" onclick="action('${d.id}','record')">●</button><button class="playbtn" title="Play (AMP 2001)" onclick="action('${d.id}','play')">▶</button><button class="stopbtn" title="Stop (AMP 2000)" onclick="action('${d.id}','stop')">■</button></div>`;
+        return `<div class="channel ${enabled?'':'disabled-ch'}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small>${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display">${esc(d.host||'IP not configured')}:${esc(d.port||3811)}</span><span data-role="status-badge"></span>${gangBadge}</div></div><button class="recbtn" title="Record (AMP 2002)" onclick="action('${d.id}','record')">●</button><button class="playbtn" title="Play (AMP 2001)" onclick="action('${d.id}','play')">▶</button><button class="stopbtn" title="Stop (AMP 2000)" onclick="action('${d.id}','stop')">■</button></div>`;
       }).join('');
 
       cardRefs.clear();
@@ -279,10 +315,10 @@
           card,
           tc:card.querySelector('[data-role="tc"]'),
           state:card.querySelector('[data-role="state"]'),
-          badge:card.querySelector('[data-role="rec-badge"]'),
+          badge:card.querySelector('[data-role="status-badge"]'),
           lastTc:'',
           lastState:'',
-          lastRec:false
+          lastMode:'idle'
         });
       });
       renderedStructureKey=structureSignature(list);
@@ -299,13 +335,18 @@
         let s=states[d.id]||{};
         let enabled=d.enabled!==false;
         let stateText=s.state||(enabled?'Ready':'Disabled');
-        let recording=isConfirmedRecording(stateText);
+        let mode=isConfirmedRecording(stateText)?'recording':(isConfirmedPlaying(stateText)?'playing':'idle');
         let tcText=d.timecode?(s.tc||'--:--:--:--'):'--:--:--:--';
 
-        if(ref.lastRec!==recording){
-          ref.card.classList.toggle('recording',recording);
-          if(ref.badge)ref.badge.innerHTML=recording?'<span class="rec-pill">● REC</span>':'';
-          ref.lastRec=recording;
+        if(ref.lastMode!==mode){
+          ref.card.classList.toggle('recording',mode==='recording');
+          ref.card.classList.toggle('playing',mode==='playing');
+          if(ref.badge){
+            ref.badge.innerHTML=mode==='recording'
+              ?'<span class="rec-pill">● REC</span>'
+              :(mode==='playing'?'<span class="play-pill">▶ PLAY</span>':'');
+          }
+          ref.lastMode=mode;
         }
         if(ref.lastTc!==tcText&&ref.tc){
           ref.tc.textContent=tcText;
