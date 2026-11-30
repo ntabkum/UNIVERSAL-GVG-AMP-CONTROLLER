@@ -12,12 +12,18 @@
     nav button{background:#343434;color:#ccc;border:0;padding:9px 24px;border-radius:6px;font-weight:bold;cursor:pointer}
     .tab{display:none}.tab.active{display:block}
     .channel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(600px,1fr));gap:12px;padding:12px}
-    .channel{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px 52px;gap:6px;align-items:stretch;background:#3d3d3d;border:2px solid transparent;border-radius:12px;box-shadow:0 9px 0 #292929;min-height:84px;padding:5px;min-width:0;transition:border-color .2s,box-shadow .2s,background .2s}
+    .channel{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:6px;align-items:stretch;background:#3d3d3d;border:2px solid transparent;border-radius:12px;box-shadow:0 9px 0 #292929;min-height:84px;padding:5px;min-width:0;transition:border-color .2s,box-shadow .2s,background .2s}
     @keyframes rec-pulse{
       0%,100%{box-shadow:0 0 0 1px #ff2e2e,0 0 14px rgba(255,46,46,.45),0 9px 0 #1d1d1d}
       50%{box-shadow:0 0 0 2px #ff5252,0 0 22px rgba(255,60,60,.75),0 9px 0 #1d1d1d}
     }
-    .channel.recording{background:#6b1419;border-color:#ff3030;animation:rec-pulse 1.6s infinite ease-in-out}
+    /* Glow pulses via opacity on a pseudo-element (GPU-composited) instead of animating box-shadow,
+       which repainted every recording card on every frame and starved the timecode updates. */
+    .channel{position:relative}
+    .channel.recording{background:#6b1419;border-color:#ff3030;box-shadow:0 0 0 1px #ff2e2e,0 0 14px rgba(255,46,46,.45),0 9px 0 #1d1d1d}
+    .channel.recording::after{content:"";position:absolute;inset:-2px;border-radius:13px;pointer-events:none;box-shadow:0 0 0 2px #ff5252,0 0 22px rgba(255,60,60,.75);opacity:0;animation:rec-glow 1.6s infinite ease-in-out;will-change:opacity}
+    @keyframes rec-glow{0%,100%{opacity:0}50%{opacity:1}}
+    body[data-theme="light"] .channel.recording::after{box-shadow:0 0 0 2px #d90000,0 0 16px rgba(217,0,0,.35)}
     .channel.recording .channel-main{background:#4d161b}
     .channel.recording .tcbox{background:#8f0000;border-color:#ff6b6b;color:#ffffff}
     .channel.recording .tcbox small{color:#ffd1d1}
@@ -35,12 +41,23 @@
     .channel-main{background:#555;border-radius:11px;display:grid;grid-template-columns:minmax(130px,160px) minmax(90px,1fr) minmax(120px,155px);align-items:center;padding:8px;gap:8px;min-width:0;transition:background .2s}
     .tcbox{border:2px solid #686868;border-radius:28px;text-align:center;font-weight:bold;font-size:19px;font-variant-numeric:tabular-nums;padding:8px;color:#eee;white-space:nowrap}
     .tcbox small{display:block;font-size:10px;color:#aaa}
+    .tcbox{contain:layout paint}
+    .tcbox [data-role="tc"]{display:inline-block;min-width:11ch}
     .chname{font-size:17px;font-weight:bold;overflow:hidden;text-overflow:ellipsis}
     .chsub{font-size:11px;color:#bbb;font-weight:normal;margin-top:3px}
     .meta{text-align:right;font-size:12px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
     .meta strong{font-size:14px}
     .ip-display{display:block;color:#d9e7f2;font-weight:600;margin-top:4px}
     .gang-pill{display:inline-block;margin-top:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#2f4b2b;color:#b8f0a8}
+    .channel.gang-on{outline:2px solid rgba(111,220,87,.45);outline-offset:2px}
+    body[data-theme="light"] .channel.gang-on{outline-color:rgba(15,157,62,.5)}
+    .gang-toggle{cursor:pointer;user-select:none;white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
+    .gang-toggle input{width:11px;height:11px;margin:0 4px 0 0;vertical-align:-2px;accent-color:#6fdc57;cursor:pointer}
+    .gang-toggle input:disabled{cursor:not-allowed}
+    .gang-pill.off{background:transparent;color:#c4c4c4;box-shadow:inset 0 0 0 1px #8a8a8a}
+    .gang-toggle:hover{box-shadow:inset 0 0 0 1px #b8f0a8}
+    body[data-theme="light"] .gang-pill.off{color:#555;box-shadow:inset 0 0 0 1px #8a8a8a}
+    body[data-cols="4"] .gang-toggle input{width:9px;height:9px;margin-right:3px;vertical-align:-1px}
     .rec-pill{display:inline-block;margin-top:4px;margin-right:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#d60000;color:#fff}
     .play-pill{display:inline-block;margin-top:4px;margin-right:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:bold;background:#18a849;color:#fff}
     .recbtn,.stopbtn,.playbtn{border:0;border-radius:10px;cursor:pointer;font-size:26px;color:#ddd}
@@ -61,11 +78,59 @@
     .statusline{padding:8px 12px;color:#8ab0d5}
     .notice{padding:10px;background:#332b1c;border:1px solid #6b5427;border-radius:8px;margin:10px}
     .settings-actions{text-align:center;padding:8px}
+    nav .shutdown-btn{background:#5a1a1a;color:#ffd6d6;margin-left:24px}
+    nav .shutdown-btn:hover{background:#b00000;color:#fff}
+    .banner{display:none;margin:10px 12px 0;padding:9px 12px;border-radius:8px;font-weight:bold;text-align:center}
+    .banner.show{display:block}
+    #dryRunBanner{background:#6b5a12;color:#fff6c9;border:1px solid #c9a92a}
+    #connBanner{background:#7a1111;color:#fff;border:1px solid #ff5252}
+    #warnBanner{background:#5a3a10;color:#ffe3b3;border:1px solid #b57c2a;font-weight:normal;text-align:left}
+    .channel.busy button{opacity:.6}
+    #shutdownOverlay{display:none;position:fixed;inset:0;z-index:999;background:rgba(10,10,10,.92);color:#eee;align-items:center;justify-content:center;text-align:center;padding:16px}
+    #shutdownOverlay.show{display:flex}
+    #shutdownOverlay .box{max-width:460px;background:#2a2a2a;border:1px solid #555;border-radius:12px;padding:28px}
+    #shutdownOverlay h2{margin:0 0 10px;font-size:20px;color:#ff8a8a}
+    /* ---- Channel layout: 2 columns (wide cards) or 4 columns (one machine per row) ---- */
+    body[data-cols="2"] .channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    @media(max-width:1240px){body[data-cols="2"] .channel-grid{grid-template-columns:1fr}}
+
+    /* 4 columns, wide screens: slim one-row card — timecode | state + name | deck/IP | buttons */
+    body[data-cols="4"] .channel-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px}
+    body[data-cols="4"] .channel-grid{gap:8px}
+    body[data-cols="4"] .channel{grid-template-columns:minmax(0,1fr) 40px 40px;gap:4px;min-height:0;padding:3px}
+    body[data-cols="4"] .channel-main{grid-template-columns:auto minmax(0,1fr) minmax(0,auto);gap:8px;padding:4px 8px;border-radius:10px}
+    body[data-cols="4"] .tcbox{font-size:17px;padding:2px 10px;border-radius:20px;line-height:1.15}
+    body[data-cols="4"] .lbl-tc,body[data-cols="4"] .ip-port{display:none}
+    body[data-cols="4"] .meta strong{margin-right:5px}
+    body[data-cols="4"] .meta .ip-display{display:inline;margin:0}
+    body[data-cols="4"] .meta [data-role="status-badge"]:not(:empty)::before{content:"";display:block}
+    body[data-cols="4"] .meta [data-role="status-badge"]:empty+.gang-pill{display:table;margin-left:auto}
+    body[data-cols="4"] .tcbox small{font-size:9px;max-width:15ch;margin:0 auto;overflow:hidden;text-overflow:ellipsis}
+    body[data-cols="4"] .chname{font-size:14px;white-space:nowrap}
+    body[data-cols="4"] .chsub{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    body[data-cols="4"] .meta{font-size:10.5px;line-height:1.25}
+    body[data-cols="4"] .meta strong{font-size:12px}
+    body[data-cols="4"] .gang-pill,body[data-cols="4"] .rec-pill,body[data-cols="4"] .play-pill{font-size:9px;padding:0 6px;margin-top:2px;line-height:14px}
+    body[data-cols="4"] .recbtn,body[data-cols="4"] .stopbtn,body[data-cols="4"] .playbtn{font-size:19px;border-radius:9px}
+
+    /* 4 columns, narrower screens: stacked card — timecode on top, buttons along the bottom */
+    @media(max-width:1799px){
+      body[data-cols="4"] .channel{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 40px;min-height:0}
+      body[data-cols="4"] .channel-main{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px 8px;padding:7px;align-content:start;align-items:start}
+      body[data-cols="4"] .tcbox{grid-column:1/-1;font-size:22px;padding:6px 8px}
+      body[data-cols="4"] .tcbox small{max-width:none}
+      body[data-cols="4"] .lbl-tc{display:inline}
+      body[data-cols="4"] .chname{font-size:15px}
+      body[data-cols="4"] .recbtn,body[data-cols="4"] .stopbtn,body[data-cols="4"] .playbtn{font-size:22px}
+    }
+    @media(max-width:1100px){body[data-cols="4"] .channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    nav{flex-wrap:wrap}
     @media(max-width:650px){
+      body[data-cols] .channel-grid{grid-template-columns:1fr}
       .channel-grid{grid-template-columns:1fr}
       .channel-main{grid-template-columns:125px minmax(0,1fr)}
       .meta{grid-column:1/-1;text-align:left}
-      .channel{grid-template-columns:minmax(0,1fr) 42px 42px 42px}
+      .channel{grid-template-columns:minmax(0,1fr) 42px 42px}
       .recbtn,.stopbtn,.playbtn{font-size:21px}
       .settings{overflow-x:auto}.settings table{min-width:1100px}
     }
@@ -187,17 +252,22 @@
     body[data-theme="light"] .channel.playing .ip-display{color:#156e32}
   </style>
 </head>
-<body data-theme="yellowgreen">
+<body data-theme="yellowgreen" data-cols="2">
   <header>▼　UNIVERSAL GVG AMP CONTROLLER by นวปฎล ทับคำ ▼</header>
   <nav>
-    <button onclick="tab('control')">CONTROL</button>
-    <button onclick="tab('settings')">SETTINGS</button>
+    <button onclick="tab('control')">⚙️  CONTROL </button>
+    <button onclick="tab('settings')">🛠️  SETTINGS </button>
+    <button class="shutdown-btn" onclick="shutdownController()" title="Close all AMP sockets and exit the controller">⏻　EXIT CONTROLLER</button>
   </nav>
+  <div id="shutdownOverlay"><div class="box"><h2 id="shutdownTitle">Controller stopped</h2><div id="shutdownText">All AMP TCP sessions were closed and the Python controller has exited. You can close this tab.</div></div></div>
   <div id="control" class="tab active">
+    <div id="dryRunBanner" class="banner">DRY RUN — no AMP commands are sent; REC / PLAY shown on the cards is simulated. Turn on LIVE MODE in SETTINGS.</div>
+    <div id="connBanner" class="banner">LOST CONTACT WITH THE CONTROLLER — states and timecode below are frozen and may be wrong.</div>
+    <div id="warnBanner" class="banner"></div>
     <div id="channels" class="channel-grid"></div>
     <div class="bottom-controls">
       <button class="btn" onclick="selectAll(true)">SELECT ALL</button>
-      <span>GANG DECKS:</span>
+      <span>GANG DECKS (<b id="gangCount">0</b> selected):</span>
       <button class="btn red" onclick="gang('record')">●　GANG RECORD</button>
       <button class="btn gold" onclick="gang('stop')">■　GANG STOP</button>
       <button class="btn blue" onclick="allAction('stop')">■　STOP ALL ENABLED</button>
@@ -208,19 +278,43 @@
   </div>
   <div id="settings" class="tab">
     <div class="settings">
-      <div class="notice">GVG AMP protocol enabled (Stop=2000, Play=2001, Record=2002, Status=612002, Timecode=610C over TCP/3811). Network settings are set on CH1 and mirrored to CH2–CH4. SELECT ALL sets GANG on enabled channels and omits disabled channels.</div>
+      <div class="notice">GVG AMP protocol enabled (Stop=2000, Record=2002, Status=612002, Timecode=610C01 over TCP/3811). Timecode shows only on channels with the TIMECODE box ticked, in LIVE MODE with polling on (hover the timecode box to see the last reply). Fastest poll rate is 50 ms; while a deck is stopped its timecode is read at most every 0.5 s. Network settings are set on CH1 and mirrored to CH2–CH4. SELECT ALL sets GANG on enabled channels and omits disabled channels. EXIT CONTROLLER (or closing the last UI tab with auto-EXIT on) closes all AMP sockets and exits the controller; it sends no transport commands, so decks keep recording/playing.</div>
       <div class="formrow">
         <label><input type="checkbox" id="liveModeCheck" onchange="toggleLiveMode(this.checked)"> LIVE MODE (unchecked = DRY RUN)</label>
         <label><input type="checkbox" id="ampFramingCheck" onchange="toggleAmpFraming(this.checked)"> USE CRAT / CMDS FRAMING</label>
         <label><input type="checkbox" id="pollEnabledCheck" onchange="togglePolling(this.checked)"> BACKGROUND STATUS &amp; TC POLLING</label>
+        <label><input type="checkbox" id="autoShutdownCheck" onchange="toggleAutoShutdown(this.checked)"> AUTO-EXIT APP WHEN UI CLOSED</label>
         <label>POLL RATE:
           <select id="pollIntervalSelect" onchange="changePollInterval(this.value)">
+            <option value="50">50 ms</option>
+            <option value="100">100 ms</option>
+            <option value="250">250 ms</option>
             <option value="500">500 ms</option>
             <option value="1000">1.0 sec</option>
             <option value="2000">2.0 sec</option>
             <option value="3000">3.0 sec</option>
           </select>
         </label>
+      </div>
+      <div class="formrow">
+        <label>TIMECODE SOURCE:
+          <select id="tcSourceSelect" onchange="changeTcSource(this.value)">
+            <option value="610C01">LTC (610C01)</option>
+            <option value="610C03">LTC or VITC (610C03)</option>
+            <option value="610C02">VITC (610C02)</option>
+            <option value="610C04">Timer-1 / CTL (610C04)</option>
+          </select>
+        </label>
+        <label>FRAME RATE:
+          <select id="tcFpsSelect" onchange="changeTcFps(this.value)">
+            <option value="auto">Auto-detect (re-checked every 3.5 s)</option>
+            <option value="auto_df30">Auto-detect, 30 fps = 29.97 DF (if deck sends no DF flag)</option>
+            <option value="23.976">23.976</option><option value="24">24</option><option value="25">25</option>
+            <option value="29.97DF">29.97 DF</option><option value="29.97">29.97 NDF</option><option value="30">30</option>
+            <option value="50">50</option><option value="59.94DF">59.94 DF</option><option value="59.94">59.94 NDF</option><option value="60">60</option>
+          </select>
+        </label>
+        <span>Current Time Sense data byte sent to every channel. Frame rate is used to roll timecode smoothly between polls. Try another source if timecode stays at --:--:--:--.</span>
       </div>
       <div class="formrow">
         <label>UI THEME:
@@ -233,7 +327,13 @@
             <option value="light">Light</option>
           </select>
         </label>
-        <span>Preview immediately; preference is saved in this browser.</span>
+        <label>CHANNEL LAYOUT:
+          <select id="colsSelect" onchange="setCols(this.value)">
+            <option value="2">2 columns</option>
+            <option value="4">4 columns (one machine per row)</option>
+          </select>
+        </label>
+        <span>Preview immediately; preferences are saved in this browser.</span>
       </div>
       <div class="formrow">
         <label>NUMBER OF MACHINES:
@@ -262,12 +362,16 @@
     </div>
   </div>
   <script>
+    var controllerStopped=false;
     let cfg={devices:[],live_mode:false,use_amp_framing:true,poll_enabled:true,poll_interval_ms:1000},states={},renderedStructureKey='',pollTimer=null,savingConfig=false;
     const cardRefs=new Map();
 
     async function api(url,body){
-      let r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-      return r.json();
+      let r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+      let data=null;
+      try{data=await r.json();}catch(e){}
+      if(!r.ok)throw new Error((data&&data.error)||`HTTP ${r.status}`);
+      return data||{};
     }
     function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
     function clampPort(v){let n=parseInt(v,10);return Number.isFinite(n)?Math.max(1,Math.min(65535,n)):3811;}
@@ -286,6 +390,20 @@
     }
     loadTheme();
 
+    const COLS_KEY='universal_gvg_amp_cols';
+    function setCols(value){
+      value=String(value)==='4'?'4':'2';
+      document.body.dataset.cols=value;
+      try{localStorage.setItem(COLS_KEY,value)}catch(e){}
+      let sel=document.getElementById('colsSelect');if(sel)sel.value=value;
+    }
+    function loadCols(){
+      let v='2';
+      try{v=localStorage.getItem(COLS_KEY)||v}catch(e){}
+      setCols(v);
+    }
+    loadCols();
+
     function isConfirmedRecording(state){
       let v=String(state||'').trim().toLowerCase();
       return ['recording','rec','record','record state','recording state'].includes(v);
@@ -296,8 +414,96 @@
       return ['playing','play','play state','playing state'].includes(v);
     }
 
+    // ---- Smooth timecode: roll frames locally between server samples ----
+    const FPS_TABLE={
+      '23.976':{nom:24,rate:24000/1001,drop:0},'24':{nom:24,rate:24,drop:0},'25':{nom:25,rate:25,drop:0},
+      '29.97DF':{nom:30,rate:30000/1001,drop:2},'29.97':{nom:30,rate:30000/1001,drop:0},'30':{nom:30,rate:30,drop:0},
+      '50':{nom:50,rate:50,drop:0},'59.94DF':{nom:60,rate:60000/1001,drop:4},'59.94':{nom:60,rate:60000/1001,drop:0},'60':{nom:60,rate:60,drop:0}
+    };
+    const FPS_NAMES={'23.976':'23.976','24':'23.976/24','25':'25','29.97DF':'29.97 DF','29.97':'29.97 NDF','30':'29.97/30 NDF','50':'50','59.94DF':'59.94 DF','59.94':'59.94 NDF','60':'59.94/60 NDF'};
+    // Returns {fps, key, how}: manual setting, server-detected rate, or the 29.97 DF house default while detecting.
+    function resolveFpsInfo(sel,detected,df,maxFF){
+      if(sel&&!String(sel).startsWith('auto')&&FPS_TABLE[sel])return{fps:FPS_TABLE[sel],key:sel,how:'set'};
+      if(detected&&FPS_TABLE[detected])return{fps:FPS_TABLE[detected],key:detected,how:'auto'};
+      let key=(df&&maxFF>=30)?'59.94DF':'29.97DF';
+      return{fps:FPS_TABLE[key],key,how:'detecting'};
+    }
+    function tcToFrames(tc,fps){
+      let m=/^(\d\d):(\d\d):(\d\d)[:;.,](\d\d)$/.exec(String(tc||''));
+      if(!m)return null;
+      let [h,mi,se,ff]=m.slice(1).map(Number);
+      if(ff>=fps.nom)ff=fps.nom-1;
+      let total=((h*60+mi)*60+se)*fps.nom+ff;
+      if(fps.drop){let mins=h*60+mi;total-=fps.drop*(mins-Math.floor(mins/10));}
+      return total;
+    }
+    function framesToTc(f,fps){
+      let nom=fps.nom,D=fps.drop;
+      if(D){
+        let per10=nom*600-D*9,perMin=nom*60-D;
+        let dd=Math.floor(f/per10),mm=f%per10;
+        f+=D*9*dd+(mm>D?D*Math.floor((mm-D)/perMin):0);
+      }
+      let p=n=>String(n).padStart(2,'0');
+      let ff=f%nom,ss=Math.floor(f/nom)%60,mi=Math.floor(f/(nom*60))%60,hh=Math.floor(f/(nom*3600))%24;
+      return `${p(hh)}:${p(mi)}:${p(ss)}${D?';':':'}${p(ff)}`;
+    }
+    /* Deck-locked frame clock.
+       Every reply says "the deck was on frame F no later than time t" (t = when the reply arrived,
+       which is always after the deck read its counter). So the moment the deck's counter was at 0,
+       the "origin", is at most t - F/rate. Taking the minimum over the last few seconds gives a tight,
+       stable origin; the display then ticks on the browser's own clock at exactly the frame rate,
+       instead of re-snapping to each (late, quantised) sample — that re-snapping caused held and
+       skipped frames, and got worse the faster we polled. */
+    const CLOCK_WINDOW_MS=4000;
+    function feedClock(ref,frames,tCap,fps){
+      let fms=1000/fps.rate,implied=tCap-frames*fms;
+      let c=ref.clock;
+      if(c&&c.lastFrames!==frames)c.lastMove=tCap;
+      if(!c||c.fps!==fps){
+        ref.clock={fps,samples:[[tCap,implied]],origin:implied,outliers:0,lastFrames:frames,lastMove:tCap,lastSample:tCap};
+        return;
+      }
+      c.lastFrames=frames;c.lastSample=Math.max(c.lastSample,tCap);
+      let dev=implied-c.origin; // >=0 normally (latency + up to 1 frame of quantisation)
+      if(dev<-2*fms||dev>6*fms){c.outliers=99;}                 // deck jumped (cue, new clip, restart)
+      else if(dev>2*fms){c.outliers++;}                         // late sample: latency spike, or deck slowed/paused
+      else c.outliers=0;
+      if(c.outliers>=2){c.samples=[];c.outliers=0;}             // re-acquire from this sample
+      c.samples.push([tCap,implied]);
+      c.samples=c.samples.filter(x=>x[0]>=tCap-CLOCK_WINDOW_MS);
+      c.origin=Math.min(...c.samples.map(x=>x[1]));
+    }
+    function renderTimecodes(){
+      let now=performance.now();
+      let pollMs=Number(cfg.poll_interval_ms||1000);
+      let staleMs=Math.max(3000,3*pollMs);                       // stop rolling if replies stop
+      let stillMs=Math.max(250,1.6*pollMs+150);                   // TC hasn't changed for this long -> deck not moving
+      for(let ref of cardRefs.values()){
+        if(!ref.tc)continue;
+        let text=ref.rawTc||'--:--:--:--';
+        let c=ref.clock;
+        let moving=c&&ref.running&&(c.lastSample-c.lastMove)<stillMs;
+        if(moving){
+          let t=Math.min(now,c.lastSample+staleMs);
+          let f=Math.floor((t-c.origin)*c.fps.rate/1000);
+          if(f<ref.rawFrames)f=ref.rawFrames;                      // never show earlier than the deck has reported
+          if(ref.shown!==null&&f<ref.shown&&ref.shown-f<=3)f=ref.shown; // never step backwards by a frame or two
+          ref.shown=f;
+          text=framesToTc(f,c.fps);
+        }else{
+          ref.shown=ref.rawFrames;
+          // stopped/paused: show the deck's own value, with ';' when the rate is drop-frame
+          if(c&&c.fps.drop)text=text.replace(/[:.,](\d\d)$/,';$1');
+        }
+        if(text!==ref.lastTc){ref.tc.textContent=text;ref.lastTc=text;}
+      }
+      requestAnimationFrame(renderTimecodes);
+    }
+    requestAnimationFrame(renderTimecodes);
+
     function structureSignature(devices){
-      return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.amp_channel}|${d.host}|${d.port}|${d.timecode?1:0}|${d.gang?1:0}|${d.enabled!==false?1:0}`).join(';;');
+      return devices.map(d=>`${d.id}|${d.name}|${d.deck_name}|${d.amp_channel}|${d.host}|${d.port}|${d.timecode?1:0}|${d.enabled!==false?1:0}`).join(';;');
     }
 
     function buildChannelCards(){
@@ -305,20 +511,39 @@
       let grid=document.getElementById('channels');
       grid.innerHTML=list.map((d,i)=>{
         let enabled=d.enabled!==false;
-        let gangBadge=d.gang?'<span class="gang-pill">GANG</span>':'';
-        return `<div class="channel ${enabled?'':'disabled-ch'}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small>${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display">${esc(d.host||'IP not configured')}:${esc(d.port||3811)}</span><span data-role="status-badge"></span>${gangBadge}</div></div><button class="recbtn" title="Record (AMP 2002)" onclick="action('${d.id}','record')">●</button><button class="playbtn" title="Play (AMP 2001)" onclick="action('${d.id}','play')">▶</button><button class="stopbtn" title="Stop (AMP 2000)" onclick="action('${d.id}','stop')">■</button></div>`;
+        return `<div class="channel ${enabled?'':'disabled-ch'}${enabled&&d.gang?' gang-on':''}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small data-role="tclabel">${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display" title="${esc(d.host||'')}:${esc(d.port||3811)}">${esc(d.host||'IP not configured')}<span class="ip-port">:${esc(d.port||3811)}</span></span><span data-role="status-badge"></span><label class="gang-pill gang-toggle${d.gang?'':' off'}" data-role="gang-label" title="Include this channel in GANG RECORD / GANG STOP"><input type="checkbox" data-role="gang" ${d.gang?'checked':''} ${enabled?'':'disabled'}>GANG</label></div></div><button class="recbtn" title="Record (AMP 2002)" data-act="record" ${enabled?'':'disabled'}>●</button><button class="stopbtn" title="Stop (AMP 2000)" data-act="stop" ${enabled?'':'disabled'}>■</button></div>`;
       }).join('');
 
+      if(!grid.dataset.wired){
+        grid.dataset.wired='1';
+        grid.addEventListener('click',e=>{
+          let b=e.target.closest('button[data-act]');if(!b)return;
+          let card=b.closest('.channel[data-card-id]');if(card)action(card.dataset.cardId,b.dataset.act);
+        });
+        grid.addEventListener('change',e=>{
+          let cb=e.target.closest('input[data-role="gang"]');if(!cb)return;
+          let card=cb.closest('.channel[data-card-id]');if(card)toggleGang(card.dataset.cardId,cb.checked);
+        });
+      }
       cardRefs.clear();
       grid.querySelectorAll('.channel[data-card-id]').forEach(card=>{
         cardRefs.set(card.dataset.cardId,{
           card,
           tc:card.querySelector('[data-role="tc"]'),
+          tcLabel:card.querySelector('[data-role="tclabel"]'),
           state:card.querySelector('[data-role="state"]'),
           badge:card.querySelector('[data-role="status-badge"]'),
+          gangEl:card.querySelector('[data-role="gang"]'),
+          gangLbl:card.querySelector('[data-role="gang-label"]'),
           lastTc:'',
           lastState:'',
-          lastMode:'idle'
+          lastMode:'idle',
+          tcSeq:-1,       // last server sample counter consumed
+          clock:null,     // deck-locked frame clock (see feedClock)
+          rawTc:'',       // latest sampled TC string
+          rawFrames:null, // latest sampled TC as a frame count
+          running:false,  // playing/recording -> roll frames locally
+          shown:null      // last displayed frame count (keeps display monotonic)
         });
       });
       renderedStructureKey=structureSignature(list);
@@ -348,44 +573,128 @@
           }
           ref.lastMode=mode;
         }
-        if(ref.lastTc!==tcText&&ref.tc){
-          ref.tc.textContent=tcText;
-          ref.lastTc=tcText;
+        let tcTip=d.timecode?((s.tc_note||'Waiting for timecode reply (needs LIVE MODE + polling)')+(s.tc_detect_info?`\nFrame rate ${s.tc_detect_info}`:'')):'TIMECODE is off for this channel — tick it in SETTINGS';
+        if(ref.tc&&ref.tc.parentElement.title!==tcTip)ref.tc.parentElement.title=tcTip;
+        let fpsInfo=resolveFpsInfo(cfg.tc_fps,s.tc_fps_detected,tcText.includes(';'),s.tc_max_ff||0),fps=fpsInfo.fps;
+        if(ref.tcLabel){
+          let lbl=!d.timecode?'TC OFF':`<span class="lbl-tc">TC </span>${esc(FPS_NAMES[fpsInfo.key]||fpsInfo.key)}${fpsInfo.how==='auto'?' · AUTO':fpsInfo.how==='detecting'?' · DETECTING':''}`;
+          if(ref.lastLbl!==lbl){ref.tcLabel.innerHTML=lbl;ref.lastLbl=lbl;}
+        }
+        let frames=d.timecode?tcToFrames(tcText,fps):null;
+        ref.rawTc=tcText;
+        ref.rawFrames=frames;
+        ref.running=frames!==null&&(mode==='recording'||mode==='playing');
+        if(frames===null){ref.clock=null;ref.shown=null;}
+        else if(s.tc_seq!==ref.tcSeq){
+          ref.tcSeq=s.tc_seq;
+          feedClock(ref,frames,performance.now()-(Number(s.tc_age_ms)||0),fps);
         }
         if(ref.lastState!==stateText&&ref.state){
           ref.state.textContent=stateText;
           ref.lastState=stateText;
         }
       }
+      syncGangUI();
     }
 
+    // Mirror cfg gang flags onto the card checkboxes + the "n selected" counter.
+    function syncGangUI(){
+      for(let d of cfg.devices){
+        let ref=cardRefs.get(d.id);
+        if(!ref||!ref.gangEl)continue;
+        let on=!!d.gang;
+        if(ref.gangEl.checked!==on)ref.gangEl.checked=on;
+        ref.gangEl.disabled=d.enabled===false;
+        ref.gangLbl.classList.toggle('off',!on);
+        ref.card.classList.toggle('gang-on',on&&d.enabled!==false);
+      }
+      let n=cfg.devices.filter(d=>d.enabled!==false&&d.gang).length;
+      let el=document.getElementById('gangCount');
+      if(el&&el.textContent!==String(n))el.textContent=n;
+    }
+
+    // Pick / un-pick a single channel for GANG RECORD / GANG STOP.
+    async function toggleGang(id,checked){
+      let d=cfg.devices.find(x=>x.id===id);
+      if(!d)return;
+      d.gang=!!checked;
+      syncGangUI();
+      try{
+        let r=await api('/api/devices',{operation:'update',id,gang:!!checked});
+        if(r&&r.error)throw new Error(r.error);
+      }catch(e){
+        d.gang=!checked;
+        syncGangUI();
+        showMsg('Could not change gang selection: '+e.message);
+      }
+    }
+
+    // One request at a time: the next fetch is scheduled only after the previous reply is handled,
+    // so slow replies can't pile up or arrive out of order.
+    let pollGen=0;
     function scheduleStatePoll(){
-      if(pollTimer)clearInterval(pollTimer);
-      let ms=Math.max(400,Math.min(10000,Number(cfg.poll_interval_ms||1000)));
-      pollTimer=setInterval(()=>{
-        if(!document.getElementById('settings').classList.contains('active')){
-          pollStatesOnly();
+      let gen=++pollGen;
+      if(pollTimer){clearTimeout(pollTimer);pollTimer=null;}
+      const loop=async()=>{
+        if(gen!==pollGen||controllerStopped)return;
+        let started=performance.now();
+        if(!document.getElementById('settings').classList.contains('active')&&!document.hidden){
+          await pollStatesOnly();
         }
-      },ms);
+        if(gen!==pollGen||controllerStopped)return;
+        let ms=Math.max(50,Math.min(500,Number(cfg.poll_interval_ms||1000)));
+        pollTimer=setTimeout(loop,Math.max(10,ms-(performance.now()-started)));
+      };
+      pollTimer=setTimeout(loop,0);
     }
 
+    let pollFailures=0;
+    function setConnLost(lost){document.getElementById('connBanner').classList.toggle('show',lost&&!controllerStopped);}
     async function pollStatesOnly(){
       try{
         states=await api('/api/state');
+        if(pollFailures){pollFailures=0;setConnLost(false);}
         patchChannelStates();
-      }catch(e){}
+      }catch(e){
+        if(++pollFailures>=3)setConnLost(true);
+      }
+    }
+    function updateBanners(){
+      document.getElementById('dryRunBanner').classList.toggle('show',!cfg.live_mode);
+      let w=document.getElementById('warnBanner'),list=cfg.warnings||[];
+      w.innerHTML=list.map(x=>'⚠ '+esc(x)).join('<br>');
+      w.classList.toggle('show',list.length>0);
     }
 
     async function refresh(){
-      cfg=await api('/api/config');
-      states=await api('/api/state');
+      try{
+        cfg=await api('/api/config');
+        states=await api('/api/state');
+      }catch(e){
+        setConnLost(true);
+        if(!controllerStopped)setTimeout(refresh,2000);
+        return;
+      }
+      setConnLost(false);
+      updateBanners();
       document.getElementById('liveModeCheck').checked=!!cfg.live_mode;
       document.getElementById('ampFramingCheck').checked=cfg.use_amp_framing!==false;
       document.getElementById('pollEnabledCheck').checked=cfg.poll_enabled!==false;
+      document.getElementById('autoShutdownCheck').checked=cfg.auto_shutdown!==false;
+      let tcSel=document.getElementById('tcSourceSelect');
+      if(tcSel){
+        let cur=String((cfg.devices[0]||{}).timecode_command||'610C01').toUpperCase();
+        if(![...tcSel.options].some(o=>o.value===cur))tcSel.add(new Option(`Custom (${cur})`,cur));
+        tcSel.value=cur;
+      }
+      let fpsSel=document.getElementById('tcFpsSelect');
+      if(fpsSel)fpsSel.value=String(cfg.tc_fps||'auto');
       let pollSel=document.getElementById('pollIntervalSelect');
       if(pollSel)pollSel.value=String(cfg.poll_interval_ms||1000);
       let sel=document.getElementById('themeSelect');
       if(sel)sel.value=document.body.dataset.theme||'yellowgreen';
+      let colsSel=document.getElementById('colsSelect');
+      if(colsSel)colsSel.value=document.body.dataset.cols||'2';
       patchChannelStates();
       if(!document.getElementById('settings').classList.contains('active'))renderSettings();
       scheduleStatePoll();
@@ -402,7 +711,7 @@
           let host=c===1?(d.host||first.host||''):(first.host||d.host||'');
           let port=clampPort(c===1?(d.port||first.port||3811):(first.port||d.port||3811));
           let disabled=c!==1?'disabled class="shared-network"':'';
-          rows.push(`<tr data-id="${esc(d.id)}" data-machine="${m}" data-channel="${ch}"><td><strong>MACHINE ${m} / ${ch}</strong></td><td><input type="text" data-k="name" value="${esc(d.name)}" placeholder="Channel name"></td><td><input type="text" data-k="deck_name" value="${esc(d.deck_name||m)}"></td><td><input type="text" data-k="host" value="${esc(host)}" placeholder="IP set on CH1" ${disabled}></td><td><input type="number" data-k="port" value="${esc(port)}" min="1" max="65535" style="width:90px" ${disabled}></td><td><input type="text" data-k="amp_channel" value="${esc(d.amp_channel||('Vtr'+c))}" placeholder="e.g. Deck2-CH${c}" style="width:125px"></td><td><select data-k="channel">${['CH1','CH2','CH3','CH4'].map(x=>`<option ${ch===x?'selected':''}>${x}</option>`).join('')}</select></td><td class="checkbox"><input type="checkbox" data-k="timecode" ${d.timecode?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="gang" ${d.gang?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="enabled" ${d.enabled!==false?'checked':''}></td></tr>`);
+          rows.push(`<tr data-id="${esc(d.id)}" data-machine="${m}" data-channel="${ch}"><td><strong>MACHINE ${m} / ${ch}</strong></td><td><input type="text" data-k="name" value="${esc(d.name)}" placeholder="Channel name"></td><td><input type="text" data-k="deck_name" value="${esc(d.deck_name||m)}"></td><td><input type="text" data-k="host" value="${esc(host)}" placeholder="IP set on CH1" ${disabled}></td><td><input type="number" data-k="port" value="${esc(port)}" min="1" max="65535" style="width:90px" ${disabled}></td><td><input type="text" data-k="amp_channel" value="${esc(d.amp_channel||('Vtr'+c))}" placeholder="e.g. Deck2-CH${c}" style="width:125px"></td><td style="text-align:center"><strong>${ch}</strong></td><td class="checkbox"><input type="checkbox" data-k="timecode" ${d.timecode?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="gang" ${d.gang?'checked':''}></td><td class="checkbox"><input type="checkbox" data-k="enabled" ${d.enabled!==false?'checked':''}></td></tr>`);
         }
       }
       document.getElementById('settingsRows').innerHTML=rows.join('');
@@ -420,6 +729,7 @@
       let res=await api('/api/gang/select-all',{gang:!!checked});
       await refresh();
       renderSettings();
+      syncGangUI();
       let count=(res.updated_ids||[]).length;
       showMsg(checked
         ? `GANG enabled on ${count} enabled channel(s); disabled channels omitted.`
@@ -427,31 +737,93 @@
     }
 
     async function toggleLiveMode(val){
-      await api('/api/settings',{live_mode:!!val});
+      try{await api('/api/settings',{live_mode:!!val});}catch(e){document.getElementById('liveModeCheck').checked=!val;showMsg('Setting not changed: '+e.message);return;}
+      cfg.live_mode=!!val;updateBanners();
       showMsg(val?'LIVE MODE enabled — AMP commands & background polling active.':'DRY RUN mode enabled — no TCP commands sent.');
     }
 
     async function toggleAmpFraming(val){
-      await api('/api/settings',{use_amp_framing:!!val});
+      try{await api('/api/settings',{use_amp_framing:!!val});}catch(e){document.getElementById('ampFramingCheck').checked=!val;showMsg('Setting not changed: '+e.message);return;}
       showMsg(val?'AMP CRAT/CMDS framing enabled.':'Raw AMP opcode mode enabled.');
     }
 
     async function togglePolling(val){
-      await api('/api/settings',{poll_enabled:!!val});
+      try{await api('/api/settings',{poll_enabled:!!val});}catch(e){document.getElementById('pollEnabledCheck').checked=!val;showMsg('Setting not changed: '+e.message);return;}
       showMsg(val?'Background status & timecode polling enabled.':'Background polling paused.');
     }
 
+    async function toggleAutoShutdown(val){
+      try{await api('/api/settings',{auto_shutdown:!!val});}catch(e){document.getElementById('autoShutdownCheck').checked=!val;showMsg('Setting not changed: '+e.message);return;}
+      showMsg(val?'Auto-shutdown enabled — controller exits when the last UI tab is closed.':'Auto-shutdown disabled — controller keeps running after the UI is closed.');
+    }
+
+    // ---- UI presence (auto-shutdown) & manual shutdown ----
+    const CLIENT_ID=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2));
+    let heartbeatTimer=null;
+    function sendHeartbeat(){
+      if(controllerStopped)return;
+      fetch('/api/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_id:CLIENT_ID})}).catch(()=>{});
+    }
+    function startHeartbeat(){
+      sendHeartbeat();
+      heartbeatTimer=setInterval(sendHeartbeat,5000);
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)sendHeartbeat();});
+      window.addEventListener('pagehide',()=>{
+        if(controllerStopped)return;
+        try{navigator.sendBeacon('/api/bye',new Blob([JSON.stringify({client_id:CLIENT_ID})],{type:'application/json'}));}catch(e){}
+      });
+      window.addEventListener('pageshow',e=>{if(e.persisted)sendHeartbeat();});
+    }
+    function showStopped(title,text){
+      controllerStopped=true;
+      pollGen++;if(pollTimer){clearTimeout(pollTimer);pollTimer=null;}
+      if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null;}
+      if(title)document.getElementById('shutdownTitle').textContent=title;
+      if(text)document.getElementById('shutdownText').textContent=text;
+      document.getElementById('shutdownOverlay').classList.add('show');
+    }
+    async function shutdownController(){
+      let active=Object.values(states).filter(s=>isConfirmedRecording(s.state)||isConfirmedPlaying(s.state)).length;
+      let warn=active?`\n\n${active} channel(s) are currently recording/playing. Shutdown sends NO stop command — the decks will keep running, but this controller will no longer monitor them.`:'';
+      if(!confirm('Shut down the AMP controller?\n\nAll AMP TCP sessions will be closed and the Python script will exit.'+warn))return;
+      try{
+        await api('/api/shutdown',{});
+        showStopped();
+      }catch(e){
+        showStopped('Controller unreachable','The controller did not respond — it may already be stopped. You can close this tab.');
+      }
+    }
+
+    async function changeTcFps(v){
+      try{await api('/api/settings',{tc_fps:v});}catch(e){showMsg('Frame rate not changed: '+e.message);return;}
+      cfg.tc_fps=v;
+      for(let ref of cardRefs.values())ref.tcSeq=-1; // re-base with new rate
+      showMsg(`Timecode frame rate: ${v==='auto'?'auto-detect':v}.`);
+    }
+
+    async function changeTcSource(cmd){
+      try{await api('/api/settings',{timecode_command:cmd});}catch(e){showMsg('Timecode source not changed: '+e.message);return;}
+      cfg=await api('/api/config');
+      showMsg(`Timecode request set to ${cmd} on all channels.`);
+    }
+
     async function changePollInterval(ms){
-      let val=parseInt(ms,10)||1000;
-      await api('/api/settings',{poll_interval_ms:val});
+      let val=Math.max(50,parseInt(ms,10)||1000);
+      try{await api('/api/settings',{poll_interval_ms:val});}catch(e){showMsg('Poll rate not changed: '+e.message);return;}
       cfg.poll_interval_ms=val;
       scheduleStatePoll();
       showMsg(`Polling interval updated to ${val} ms.`);
     }
 
     async function machineCountChanged(){
-      let count=parseInt(document.getElementById('machineCount').value,10)||1;
-      await api('/api/settings',{machine_count:count});
+      let sel=document.getElementById('machineCount');
+      let count=parseInt(sel.value,10)||1,cur=cfg.machine_count||1;
+      if(count<cur){
+        let gone=cfg.devices.filter(d=>Number(d.machine_number||1)>count);
+        let live=gone.filter(d=>{let s=states[d.id]||{};return isConfirmedRecording(s.state)||isConfirmedPlaying(s.state);}).length;
+        if(!confirm(`Remove machine(s) ${count+1}–${cur} and their ${gone.length} channel settings?`+(live?`\n\n${live} of those channel(s) are recording/playing now and will no longer be monitored.`:'')+'\n\nUnsaved edits in the table are discarded.')){sel.value=cur;return;}
+      }
+      try{await api('/api/settings',{machine_count:count});}catch(e){sel.value=cur;showMsg('Machine count not changed: '+e.message);return;}
       cfg=await api('/api/config');
       renderSettings();
       patchChannelStates();
@@ -464,26 +836,40 @@
       else pollStatesOnly();
     }
 
-    async function action(id,a){
-      let r=await api('/api/action',{ids:[id],action:a});
-      showMsg(r.results?.map(x=>x.message).join(' | '));
-      await pollStatesOnly();
+    // One request per channel at a time: a double-click can't queue a second command.
+    const inFlight=new Set();
+    function markBusy(ids,on){for(let id of ids){on?inFlight.add(id):inFlight.delete(id);let r=cardRefs.get(id);if(r)r.card.classList.toggle('busy',on);}}
+    function rollingCount(ids){return ids.filter(id=>{let s=states[id]||{};return isConfirmedRecording(s.state)||isConfirmedPlaying(s.state);}).length;}
+    function nameOf(id){let d=cfg.devices.find(x=>x.id===id);return d?(d.deck_name||d.name||id):id;}
+    async function runTransport(ids,a,label){
+      ids=ids.filter(id=>!inFlight.has(id));
+      if(!ids.length)return;
+      markBusy(ids,true);
+      try{
+        let r=await api('/api/action',{ids,action:a});
+        let list=r.results||[],bad=list.filter(x=>!x.ok);
+        showMsg(label+': '+list.map(x=>nameOf(x.id)+' '+x.message).join(' · ')+(bad.length?`  —  ${bad.length} FAILED`:''));
+      }catch(e){
+        showMsg(label+' FAILED: '+e.message);
+      }finally{
+        markBusy(ids,false);
+        await pollStatesOnly();
+      }
     }
+    function action(id,a){return runTransport([id],a,a.toUpperCase());}
 
     async function gang(a){
-      let r=await api('/api/gang',{action:a});
-      if(r.error){showMsg(r.error);return;}
-      let list=r.results||[];
-      if(!list.length){showMsg('No enabled channels are selected for gang control.');return;}
-      showMsg('Gang '+a.toUpperCase()+': '+list.map(x=>x.id+' '+x.message).join(' · '));
-      await pollStatesOnly();
+      let ids=cfg.devices.filter(d=>d.enabled!==false&&d.gang).map(d=>d.id);
+      if(!ids.length){showMsg('No enabled channels are selected for gang control.');return;}
+      if(a==='stop'){let n=rollingCount(ids);if(n&&!confirm(`GANG STOP will stop ${n} channel(s) that are recording/playing. Continue?`))return;}
+      await runTransport(ids,a,'Gang '+a.toUpperCase());
     }
 
     async function allAction(a){
-      let ids=cfg.devices.filter(d=>d.enabled).map(d=>d.id);
-      let r=await api('/api/action',{ids,action:a});
-      showMsg((a==='record'?'Record':'Stop')+' all: '+(r.results||[]).map(x=>x.message).join(' · '));
-      await pollStatesOnly();
+      let ids=cfg.devices.filter(d=>d.enabled!==false).map(d=>d.id);
+      if(!ids.length){showMsg('No enabled channels.');return;}
+      if(a==='stop'){let n=rollingCount(ids);if(n&&!confirm(`STOP ALL will stop ${n} channel(s) that are recording/playing. Continue?`))return;}
+      await runTransport(ids,a,(a==='record'?'Record':'Stop')+' all');
     }
 
     async function saveAllSettings(){
@@ -492,28 +878,23 @@
       let btn=document.getElementById('saveConfigBtn');
       if(btn)btn.disabled=true;
       try{
-        let trs=[...document.querySelectorAll('#settingsRows tr')];
-        let tasks=trs.map(tr=>{
-          let id=tr.dataset.id,machine=parseInt(tr.dataset.machine,10),channel=tr.dataset.channel,values={};
+        let devices=[...document.querySelectorAll('#settingsRows tr')].map(tr=>{
+          let values={id:tr.dataset.id};
           tr.querySelectorAll('[data-k]').forEach(el=>{
-            if(el.disabled&&(el.dataset.k==='host'||el.dataset.k==='port'))return;
+            if(el.disabled)return;                       // CH2-CH4 network fields mirror CH1 on the server
             values[el.dataset.k]=el.type==='checkbox'?el.checked:el.value;
           });
           if('port' in values)values.port=clampPort(values.port);
           if('host' in values)values.host=String(values.host||'').trim();
-          let networkFields=channel==='CH1'?{host:values.host,port:clampPort(values.port)}: {};
-          if(!id){
-            return api('/api/devices',{
-              operation:'add',machine_number:machine,
-              name:values.name||`AMP Machine ${machine} - ${channel}`,
-              ...networkFields,deck_name:values.deck_name||String(machine),
-              amp_channel:values.amp_channel||`Vtr${parseInt(channel.replace('CH',''),10)}`,
-              channel,timecode:values.timecode,gang:values.gang,enabled:values.enabled
-            });
-          }
-          return api('/api/devices',{operation:'update',id,machine_number:machine,...values,...networkFields,channel});
-        });
-        await Promise.all(tasks);
+          return values;
+        }).filter(v=>v.id);
+        try{
+          await api('/api/devices',{operation:'bulk',devices});
+        }catch(e){
+          showMsg('NOT SAVED — '+e.message);
+          alert('Configuration not saved:\n\n'+e.message);
+          return;
+        }
         showMsg('Configuration saved.');
         await refresh();
         tab('control');
@@ -525,6 +906,7 @@
 
     function showMsg(m){document.getElementById('message').textContent=m}
     refresh();
+    startHeartbeat();
   </script>
 </body>
 </html>
