@@ -94,34 +94,50 @@
     body[data-cols="2"] .channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
     @media(max-width:1240px){body[data-cols="2"] .channel-grid{grid-template-columns:1fr}}
 
-    /* 4 columns, wide screens: slim one-row card — timecode | state + name | deck/IP | buttons */
-    body[data-cols="4"] .channel-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px}
-    body[data-cols="4"] .channel-grid{gap:8px}
-    body[data-cols="4"] .channel{grid-template-columns:minmax(0,1fr) 40px 40px;gap:4px;min-height:0;padding:3px}
-    body[data-cols="4"] .channel-main{grid-template-columns:auto minmax(0,1fr) minmax(0,auto);gap:8px;padding:4px 8px;border-radius:10px}
-    body[data-cols="4"] .tcbox{font-size:17px;padding:2px 10px;border-radius:20px;line-height:1.15}
-    body[data-cols="4"] .lbl-tc,body[data-cols="4"] .ip-port{display:none}
-    body[data-cols="4"] .meta strong{margin-right:5px}
-    body[data-cols="4"] .meta .ip-display{display:inline;margin:0}
-    body[data-cols="4"] .meta [data-role="status-badge"]:not(:empty)::before{content:"";display:block}
-    body[data-cols="4"] .meta [data-role="status-badge"]:empty+.gang-pill{display:table;margin-left:auto}
-    body[data-cols="4"] .tcbox small{font-size:9px;max-width:15ch;margin:0 auto;overflow:hidden;text-overflow:ellipsis}
-    body[data-cols="4"] .chname{font-size:14px;white-space:nowrap}
-    body[data-cols="4"] .chsub{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    body[data-cols="4"] .meta{font-size:10.5px;line-height:1.25}
-    body[data-cols="4"] .meta strong{font-size:12px}
-    body[data-cols="4"] .gang-pill,body[data-cols="4"] .rec-pill,body[data-cols="4"] .play-pill{font-size:9px;padding:0 6px;margin-top:2px;line-height:14px}
-    body[data-cols="4"] .recbtn,body[data-cols="4"] .stopbtn,body[data-cols="4"] .playbtn{font-size:19px;border-radius:9px}
+    /* 4 columns: tabbed compact card (matches the reference screenshot).
+       Panel = [timecode pill] [state] [deck name]. GANG, channel name and IP live on small tabs that
+       hang off the panel edge. Tabs inherit the panel colour, so every theme and the REC / PLAY states follow. */
+    body[data-cols="4"] .channel-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 10px;padding:12px 10px}
+    body[data-cols="4"] .channel{grid-template-columns:minmax(0,1fr) 50px 50px;gap:6px;min-height:0;padding:10px 8px 9px;border-radius:14px}
+    body[data-cols="4"] .channel-main{position:relative;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:12px 10px 14px;border-radius:12px;--tcfs:clamp(16px,.98vw,22px);--tcw:calc(var(--tcfs)*6.2 + 18px)}
+    body[data-cols="4"] .chname,body[data-cols="4"] .meta{background:inherit}
 
-    /* 4 columns, narrower screens: stacked card — timecode on top, buttons along the bottom */
+    /* timecode pill */
+    body[data-cols="4"] .tcbox{font-size:var(--tcfs);width:var(--tcw);padding:3px 7px 4px;border-radius:999px;line-height:1.15}
+    body[data-cols="4"] .tcbox small{font-size:clamp(9.5px,.56vw,11px);max-width:none;margin:0;overflow:visible;white-space:nowrap}
+    body[data-cols="4"] .lbl-tc{display:inline}
+
+    /* state + deck name */
+    body[data-cols="4"] .chname{grid-column:2;text-align:center;font-size:clamp(14px,.85vw,20px);white-space:nowrap}
+    body[data-cols="4"] .meta{grid-column:3;text-align:right;font-size:clamp(13px,.8vw,18px);line-height:1.2}
+    body[data-cols="4"] .meta strong{font-size:1em;margin:0;white-space:nowrap}
+    body[data-cols="4"] .meta [data-role="status-badge"]{display:none}
+
+    /* Floating pills straddling the panel edge: GANG (top-left), channel name (bottom-left), IP (bottom-right).
+       Pill fill inherits the panel colour, so every theme and the REC / PLAY states follow. */
+    body[data-cols="4"] .gang-pill,body[data-cols="4"] .chsub,body[data-cols="4"] .ip-display{position:absolute;z-index:1;height:20px;margin:0;border-radius:999px;border:1.5px solid rgba(214,228,238,.42);background:inherit;box-shadow:none!important}
+    body[data-cols="4"] .gang-pill{top:-9px;left:0;display:flex;align-items:center;gap:4px;padding:0 9px 0 7px;font-size:11px;line-height:1}
+    body[data-cols="4"] .gang-pill,body[data-cols="4"] .chsub,body[data-cols="4"] .ip-display{border-radius:5px}
+    body[data-cols="4"] .gang-pill:not(.off){background:#2f4b2b;border-color:#6fdc57}
+    body[data-cols="4"] .gang-toggle:hover{border-color:#b8f0a8}
+    body[data-theme="light"][data-cols="4"] .gang-pill.off,body[data-theme="light"][data-cols="4"] .chsub,body[data-theme="light"][data-cols="4"] .ip-display{border-color:rgba(60,80,50,.45)}
+    body[data-cols="4"] .gang-toggle input{width:12px;height:12px;margin:0}
+    body[data-cols="4"] .chsub,body[data-cols="4"] .ip-display{bottom:-9px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    body[data-cols="4"] .chsub{left:10px;width:var(--tcw);max-width:none;padding:0 10px;font-size:11px;text-align:left}
+    body[data-cols="4"] .ip-display{right:0;max-width:calc(100% - var(--tcw) - 14px);padding:0 8px;font-size:11.5px;font-weight:bold}
+    body[data-cols="4"] .ip-port{display:none}
+    body[data-cols="4"] .tc-detecting{display:none}
+
+    body[data-cols="4"] .recbtn,body[data-cols="4"] .stopbtn,body[data-cols="4"] .playbtn{font-size:22px;border-radius:12px}
+
+    /* 4 columns, narrower screens: buttons stay on the side; timecode pill on the left, deck name over state on its right */
     @media(max-width:1799px){
-      body[data-cols="4"] .channel{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 40px;min-height:0}
-      body[data-cols="4"] .channel-main{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px 8px;padding:7px;align-content:start;align-items:start}
-      body[data-cols="4"] .tcbox{grid-column:1/-1;font-size:22px;padding:6px 8px}
-      body[data-cols="4"] .tcbox small{max-width:none}
-      body[data-cols="4"] .lbl-tc{display:inline}
-      body[data-cols="4"] .chname{font-size:15px}
-      body[data-cols="4"] .recbtn,body[data-cols="4"] .stopbtn,body[data-cols="4"] .playbtn{font-size:22px}
+      body[data-cols="4"] .channel{grid-template-columns:minmax(0,1fr) 44px 44px}
+      body[data-cols="4"] .channel-main{--tcfs:18px;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;gap:2px 8px;align-items:center}
+      body[data-cols="4"] .tcbox{grid-column:1;grid-row:1/3;padding:3px 7px 4px}
+      body[data-cols="4"] .tcbox small{font-size:9.5px}
+      body[data-cols="4"] .chname{grid-column:2;grid-row:2;align-self:start;text-align:center;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+      body[data-cols="4"] .meta{grid-column:2;grid-row:1;align-self:end;text-align:center;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     }
     @media(max-width:1100px){body[data-cols="4"] .channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
     nav{flex-wrap:wrap}
@@ -307,7 +323,7 @@
         </label>
         <label>FRAME RATE:
           <select id="tcFpsSelect" onchange="changeTcFps(this.value)">
-            <option value="auto">Auto-detect (re-checked every 3.5 s)</option>
+            <option value="auto">Auto-detect (re-checked every 4 s)</option>
             <option value="auto_df30">Auto-detect, 30 fps = 29.97 DF (if deck sends no DF flag)</option>
             <option value="23.976">23.976</option><option value="24">24</option><option value="25">25</option>
             <option value="29.97DF">29.97 DF</option><option value="29.97">29.97 NDF</option><option value="30">30</option>
@@ -511,7 +527,7 @@
       let grid=document.getElementById('channels');
       grid.innerHTML=list.map((d,i)=>{
         let enabled=d.enabled!==false;
-        return `<div class="channel ${enabled?'':'disabled-ch'}${enabled&&d.gang?' gang-on':''}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small data-role="tclabel">${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}${d.amp_channel?` · ${esc(d.amp_channel)}`:''}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display" title="${esc(d.host||'')}:${esc(d.port||3811)}">${esc(d.host||'IP not configured')}<span class="ip-port">:${esc(d.port||3811)}</span></span><span data-role="status-badge"></span><label class="gang-pill gang-toggle${d.gang?'':' off'}" data-role="gang-label" title="Include this channel in GANG RECORD / GANG STOP"><input type="checkbox" data-role="gang" ${d.gang?'checked':''} ${enabled?'':'disabled'}>GANG</label></div></div><button class="recbtn" title="Record (AMP 2002)" data-act="record" ${enabled?'':'disabled'}>●</button><button class="stopbtn" title="Stop (AMP 2000)" data-act="stop" ${enabled?'':'disabled'}>■</button></div>`;
+        return `<div class="channel ${enabled?'':'disabled-ch'}${enabled&&d.gang?' gang-on':''}" data-card-id="${esc(d.id)}"><div class="channel-main"><div class="tcbox"><span data-role="tc">--:--:--:--</span><small data-role="tclabel">${d.timecode?'TIMECODE':'TC OFF'}</small></div><div class="chname"><span data-role="state">${enabled?'Ready':'Disabled'}</span><div class="chsub">${esc(d.name||('CHANNEL '+(i+1)))}</div></div><div class="meta"><strong>${esc(d.deck_name||i+1)}</strong><span class="ip-display" title="${esc(d.host||'')}:${esc(d.port||3811)}">${esc(d.host||'IP not configured')}<span class="ip-port">:${esc(d.port||3811)}</span></span><span data-role="status-badge"></span><label class="gang-pill gang-toggle${d.gang?'':' off'}" data-role="gang-label" title="Include this channel in GANG RECORD / GANG STOP"><input type="checkbox" data-role="gang" ${d.gang?'checked':''} ${enabled?'':'disabled'}>GANG</label></div></div><button class="recbtn" title="Record (AMP 2002)" data-act="record" ${enabled?'':'disabled'}>●</button><button class="stopbtn" title="Stop (AMP 2000)" data-act="stop" ${enabled?'':'disabled'}>■</button></div>`;
       }).join('');
 
       if(!grid.dataset.wired){
@@ -577,7 +593,7 @@
         if(ref.tc&&ref.tc.parentElement.title!==tcTip)ref.tc.parentElement.title=tcTip;
         let fpsInfo=resolveFpsInfo(cfg.tc_fps,s.tc_fps_detected,tcText.includes(';'),s.tc_max_ff||0),fps=fpsInfo.fps;
         if(ref.tcLabel){
-          let lbl=!d.timecode?'TC OFF':`<span class="lbl-tc">TC </span>${esc(FPS_NAMES[fpsInfo.key]||fpsInfo.key)}${fpsInfo.how==='auto'?' · AUTO':fpsInfo.how==='detecting'?' · DETECTING':''}`;
+          let lbl=!d.timecode?'TC OFF':`<span class="lbl-tc">TC </span>${esc(FPS_NAMES[fpsInfo.key]||fpsInfo.key)}${fpsInfo.how==='auto'?' · AUTO':fpsInfo.how==='detecting'?'<span class="tc-detecting"> · DETECTING</span>':''}`;
           if(ref.lastLbl!==lbl){ref.tcLabel.innerHTML=lbl;ref.lastLbl=lbl;}
         }
         let frames=d.timecode?tcToFrames(tcText,fps):null;
